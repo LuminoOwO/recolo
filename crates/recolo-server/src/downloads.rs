@@ -203,7 +203,7 @@ impl Downloads {
 pub fn describe(name: &str) -> (&'static str, &'static str) {
     let n = name.to_lowercase();
     if n.ends_with(".deb") {
-        ("Linux (Debian, Ubuntu, Mint): sudo dpkg -i …", "application/vnd.debian.binary-package")
+        ("Linux (Debian, Ubuntu, Mint): sudo apt install ./recolo_…_amd64.deb", "application/vnd.debian.binary-package")
     } else if n.ends_with(".apk") {
         ("Android", "application/vnd.android.package-archive")
     } else if n.ends_with(".rpm") {
