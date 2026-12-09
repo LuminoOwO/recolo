@@ -1,11 +1,11 @@
 [Desktop Entry]
 Type=Application
-Name=Pinboard
-GenericName=Pinboard
+Name=Recolo
+GenericName=Recolo
 Comment=Pin notes, links, pictures, files and folders on one big board
-Exec=pinboard
-Icon=pinboard
+Exec=recolo-app
+Icon=recolo-app
 Terminal=false
 Categories=Office;Utility;
 Keywords=pin;board;cork;notes;projects;ideas;
-StartupWMClass=pinboard
+StartupWMClass=recolo-app

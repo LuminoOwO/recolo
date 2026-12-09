@@ -77,7 +77,7 @@ impl Video {
         s.video.cache_dir = s.video.cache_dir.trim().to_string();
         s.video.ffmpeg = s.video.ffmpeg.trim().to_string();
         let bytes = serde_json::to_vec_pretty(&s).map_err(|e| e.to_string())?;
-        pinboard_core::write_atomic(&self.file, &bytes).map_err(|e| e.to_string())?;
+        recolo_core::write_atomic(&self.file, &bytes).map_err(|e| e.to_string())?;
         *self.settings.lock().unwrap() = s;
         self.cleanup();
         Ok(())

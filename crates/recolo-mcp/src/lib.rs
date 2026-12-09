@@ -1,5 +1,5 @@
-//! The Pinboard MCP server as a library: `handle` answers one JSON-RPC message. Used by the
-//! `pinboard-mcp` stdio program and by pinboard-server (MCP over HTTP, the claude.ai connector).
+//! The Recolo MCP server as a library: `handle` answers one JSON-RPC message. Used by the
+//! `recolo-mcp` stdio program and by recolo-server (MCP over HTTP, the claude.ai connector).
 
 pub mod tools;
 
@@ -8,13 +8,13 @@ use serde_json::{json, Value};
 pub const VERSIONS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 
 /// One JSON-RPC message; notifications get no reply.
-pub fn handle(store: &pinboard_core::Store, msg: &Value) -> Option<Value> {
+pub fn handle(store: &recolo_core::Store, msg: &Value) -> Option<Value> {
     handle_as(store, msg, true)
 }
 
 /// `handle`, saying whether files on this computer may be read (`image_path`): yes for the local
-/// stdio server, no on pinboard-server (an AI must not read the server's disk).
-pub fn handle_as(store: &pinboard_core::Store, msg: &Value, local_files: bool) -> Option<Value> {
+/// stdio server, no on recolo-server (an AI must not read the server's disk).
+pub fn handle_as(store: &recolo_core::Store, msg: &Value, local_files: bool) -> Option<Value> {
     let id = msg.get("id").cloned();
     let method = msg.get("method").and_then(Value::as_str).unwrap_or("");
     let params = msg.get("params").cloned().unwrap_or(json!({}));
@@ -26,7 +26,7 @@ pub fn handle_as(store: &pinboard_core::Store, msg: &Value, local_files: bool) -
             Ok(json!({
                 "protocolVersion": version,
                 "capabilities": {"tools": {"listChanged": false}},
-                "serverInfo": {"name": "pinboard", "title": "Pinboard", "version": env!("CARGO_PKG_VERSION")},
+                "serverInfo": {"name": "recolo", "title": "Recolo", "version": env!("CARGO_PKG_VERSION")},
                 "instructions": tools::INSTRUCTIONS,
             }))
         }

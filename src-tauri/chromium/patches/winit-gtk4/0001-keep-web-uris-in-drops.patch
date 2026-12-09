@@ -6,7 +6,7 @@ index 65c9907..c07b89e 100644
              | gdk::DragAction::LINK
              | gdk::DragAction::ASK,
      );
-+    // Pinboard: also take plain text, so a link (or tab) dragged from Firefox, which offers
++    // Recolo: also take plain text, so a link (or tab) dragged from Firefox, which offers
 +    // text/x-moz-url and text/plain but no text/uri-list, comes through as its web address.
 +    target.set_types(&[gdk::FileList::static_type(), String::static_type()]);
      target.set_preload(true);
@@ -31,7 +31,7 @@ index 65c9907..c07b89e 100644
  }
  
  fn paths_from_value(value: &gtk4::glib::Value) -> Option<Vec<PathBuf>> {
-+    // Pinboard: plain text that is nothing but web addresses (one per line) counts as those addresses.
++    // Recolo: plain text that is nothing but web addresses (one per line) counts as those addresses.
 +    if let Ok(text) = value.get::<String>() {
 +        let urls: Vec<PathBuf> = text
 +            .lines()
@@ -45,7 +45,7 @@ index 65c9907..c07b89e 100644
 +    }
      let file_list = value.get::<gdk::FileList>().ok()?;
 -    let paths: Vec<_> = file_list.files().into_iter().filter_map(|file| file.path()).collect();
-+    // Pinboard: keep web addresses too (a link dragged from a browser), as their URI; GTK turns a
++    // Recolo: keep web addresses too (a link dragged from a browser), as their URI; GTK turns a
 +    // dropped text/uri-list into a FileList, and those entries have no local path.
 +    let paths: Vec<_> = file_list
 +        .files()

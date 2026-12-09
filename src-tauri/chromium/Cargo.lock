@@ -3119,43 +3119,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd"
 
 [[package]]
-name = "pinboard"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "notify",
- "pinboard-core",
- "pinboard-sync",
- "serde",
- "serde_json",
- "tauri",
- "tauri-build",
- "tauri-plugin-opener",
- "tauri-runtime-cef",
-]
-
-[[package]]
-name = "pinboard-core"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "dirs",
- "fs4",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "pinboard-sync"
-version = "0.1.0"
-dependencies = [
- "pinboard-core",
- "serde",
- "serde_json",
- "ureq",
-]
-
-[[package]]
 name = "piper"
 version = "0.2.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3425,6 +3388,43 @@ name = "raw-window-handle"
 version = "0.6.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "20675572f6f24e9e76ef639bc5552774ed45f1c30e2951e1e99c59888861c539"
+
+[[package]]
+name = "recolo-app"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "notify",
+ "recolo-core",
+ "recolo-sync",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-opener",
+ "tauri-runtime-cef",
+]
+
+[[package]]
+name = "recolo-core"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "dirs",
+ "fs4",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "recolo-sync"
+version = "0.1.0"
+dependencies = [
+ "recolo-core",
+ "serde",
+ "serde_json",
+ "ureq",
+]
 
 [[package]]
 name = "redox_event"

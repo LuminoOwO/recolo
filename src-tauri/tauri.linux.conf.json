@@ -1,22 +1,24 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "pinboard",
+  "productName": "recolo",
   "bundle": {
     "icon": ["icons/32x32.png", "icons/64x64.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.png"],
     "linux": {
       "deb": {
         "section": "utils",
-        "desktopTemplate": "../packaging/linux/pinboard.desktop",
+        "conflicts": ["pinboard"],
+        "replaces": ["pinboard"],
+        "desktopTemplate": "../packaging/linux/recolo.desktop",
         "files": {
-          "/usr/bin/pin": "../target/release/pin",
-          "/usr/bin/pinboard-mcp": "../target/release/pinboard-mcp"
+          "/usr/bin/recolo": "../target/release/recolo",
+          "/usr/bin/recolo-mcp": "../target/release/recolo-mcp"
         }
       },
       "rpm": {
-        "desktopTemplate": "../packaging/linux/pinboard.desktop",
+        "desktopTemplate": "../packaging/linux/recolo.desktop",
         "files": {
-          "/usr/bin/pin": "../target/release/pin",
-          "/usr/bin/pinboard-mcp": "../target/release/pinboard-mcp"
+          "/usr/bin/recolo": "../target/release/recolo",
+          "/usr/bin/recolo-mcp": "../target/release/recolo-mcp"
         }
       }
     }

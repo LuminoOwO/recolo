@@ -1,4 +1,4 @@
-# Builds for Linux (Chromium), Windows and Android, plus the `pin` command
+# Builds for Linux (Chromium), Windows and Android, plus the `recolo` command
 # and the MCP server on their own.
 #
 # - Push a tag v1.2.3: builds everything and publishes a GitHub release.
@@ -84,11 +84,11 @@ jobs:
         run: |
           set -o pipefail
           CI=true ./scripts/build-linux.sh all 2>&1 | tee "$RUNNER_TEMP/build.log"
-      - name: pin and pinboard-mcp on their own
+      - name: pin and recolo-mcp on their own
         run: |
           V=$(node -p 'require("./package.json").version')
           A=$(uname -m)
-          tar -C target/release -czf "release/pinboard-cli-$V-linux-$A.tar.gz" pin pinboard-mcp
+          tar -C target/release -czf "release/recolo-cli-$V-linux-$A.tar.gz" recolo recolo-mcp
       - run: rm -f release/SHA256SUMS
       - uses: actions/upload-artifact@v6
         with:
@@ -121,13 +121,13 @@ jobs:
       - name: Installer (NSIS) and the pin / MCP tools
         run: |
           set -o pipefail
-          cargo build --release --locked -p pin-cli -p pinboard-mcp
+          cargo build --release --locked -p recolo-cli -p recolo-mcp
           npx tauri build --bundles nsis 2>&1 | tee "$RUNNER_TEMP/build.log"
           V=$(node -p 'require("./package.json").version')
           mkdir -p release
-          cp src-tauri/target/release/bundle/nsis/*.exe "release/Pinboard_${V}_x64-setup.exe"
-          cp src-tauri/target/release/pinboard.exe "release/Pinboard_${V}_x64-portable.exe"
-          (cd target/release && 7z a "../../release/pinboard-cli-$V-windows-x64.zip" pin.exe pinboard-mcp.exe)
+          cp src-tauri/target/release/bundle/nsis/*.exe "release/Recolo_${V}_x64-setup.exe"
+          cp src-tauri/target/release/recolo-app.exe "release/Recolo_${V}_x64-portable.exe"
+          (cd target/release && 7z a "../../release/recolo-cli-$V-windows-x64.zip" recolo.exe recolo-mcp.exe)
       - uses: actions/upload-artifact@v6
         with:
           name: windows
@@ -181,13 +181,13 @@ jobs:
             PASS="$ANDROID_KEYSTORE_PASSWORD"; ALIAS="$ANDROID_KEY_ALIAS"; KEYPASS="${ANDROID_KEY_PASSWORD:-$ANDROID_KEYSTORE_PASSWORD}"
           else
             echo "::warning::No Android signing secrets: signed with a one-off key. Installing a later build means uninstalling this one first (see README → Android)."
-            PASS=pinboard-temp; ALIAS=pinboard; KEYPASS=$PASS
-            keytool -genkeypair -keystore "$KS" -storepass "$PASS" -keypass "$PASS" -alias "$ALIAS" -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Pinboard"
+            PASS=recolo-temp; ALIAS=recolo; KEYPASS=$PASS
+            keytool -genkeypair -keystore "$KS" -storepass "$PASS" -keypass "$PASS" -alias "$ALIAS" -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Recolo"
           fi
           "$BT/apksigner" sign --ks "$KS" --ks-pass "pass:$PASS" --ks-key-alias "$ALIAS" --key-pass "pass:$KEYPASS" --out "$RUNNER_TEMP/signed.apk" "$RUNNER_TEMP/aligned.apk"
           rm -f "$KS"
           V=$(node -p 'require("./package.json").version')
-          mkdir -p release && cp "$RUNNER_TEMP/signed.apk" "release/Pinboard_${V}_android.apk"
+          mkdir -p release && cp "$RUNNER_TEMP/signed.apk" "release/Recolo_${V}_android.apk"
       - uses: actions/upload-artifact@v6
         with:
           name: android

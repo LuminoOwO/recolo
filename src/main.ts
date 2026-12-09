@@ -312,7 +312,7 @@ function render() {
   const b = S.board;
   if (!b) return;
   $("board-name").textContent = b.name;
-  document.title = `${b.name} — Pinboard`;
+  document.title = `${b.name} — Recolo`;
   const keep = new Set<string>();
   const vis = b.pins.filter((p) => !p.inbox && !hidden(p));
   // Unfolded folders underneath, deeper ones above their parents; then the rest.
@@ -2105,15 +2105,15 @@ document.addEventListener("pointerdown", (e) => {
   if (boardsOpen && !t.closest("#boards, #b-boards, .pb-dialog, .shade")) toggleBoards(false);
 });
 
-// ---------- logging in to pinboard-server (the web page) ----------
+// ---------- logging in to recolo-server (the web page) ----------
 function showLogin() {
   if (document.getElementById("login")) return;
   const shade = h("div", { class: "shade login-shade" });
   const win = h("div", { id: "login", class: "window active pb-dialog", role: "dialog", "aria-label": "Log in" });
   win.innerHTML = `
-    <div class="title-bar"><div class="title-bar-text">Pinboard on your server</div></div>
+    <div class="title-bar"><div class="title-bar-text">Recolo on your server</div></div>
     <form class="window-body has-space">
-      <p>Log in with a device token. Make one on the server:<br><code>pinboard-server token add "browser"</code></p>
+      <p>Log in with a device token. Make one on the server:<br><code>recolo-server token add "browser"</code></p>
       <div class="field-row-stacked"><label for="login-token">Token</label><input id="login-token" type="password" autocomplete="current-password" placeholder="pb_…"/></div>
       <p class="login-err" role="alert"></p>
       <section class="dlg-buttons"><button class="default" type="submit">Log in</button></section>

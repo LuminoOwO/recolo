@@ -1,13 +1,13 @@
-//! Keeps the boards in sync with a pinboard-server (Settings → Sync).
+//! Keeps the boards in sync with a recolo-server (Settings → Sync).
 //!
-//! A worker thread runs sync rounds (`pinboard_sync::sync_all`): at start, a few seconds after a
-//! board file changes here (the app, `pin`, an AI assistant), when the server says something
+//! A worker thread runs sync rounds (`recolo_sync::sync_all`): at start, a few seconds after a
+//! board file changes here (the app, `recolo`, an AI assistant), when the server says something
 //! changed (long poll), every few minutes anyway, and again with a growing pause while offline.
 //! The address and token are per device (`sync.json` in the app's config folder, only readable
 //! by the user); so is what was in sync last time (`sync-state.json`).
 
-use pinboard_core::Store;
-use pinboard_sync::{Remote, Report, State};
+use recolo_core::Store;
+use recolo_sync::{Remote, Report, State};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -87,7 +87,7 @@ impl Sync {
         });
 
         // Local changes: the board files' times, looked at every few seconds (works on phones too,
-        // and for changes made by `pin` or an AI assistant while the app runs).
+        // and for changes made by `recolo` or an AI assistant while the app runs).
         let l = s.clone();
         std::thread::spawn(move || loop {
             std::thread::sleep(Duration::from_secs(3));
@@ -131,7 +131,7 @@ impl Sync {
         let server = remote.url().to_string();
         self.set_status(|s| s.state = "syncing".into());
         let mut state = State::load(&self.0.state_file, &server, self.0.store.root());
-        let result = pinboard_sync::sync_all(&self.0.store, &remote, &mut state);
+        let result = recolo_sync::sync_all(&self.0.store, &remote, &mut state);
         // Settings changed while the round ran: don't keep its results.
         if self.remote().map(|r| r.url().to_string()) != Some(server) {
             return Duration::from_secs(1);

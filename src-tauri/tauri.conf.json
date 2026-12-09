@@ -1,8 +1,9 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Pinboard",
+  "productName": "Recolo",
+  "mainBinaryName": "recolo-app",
   "version": "0.1.0",
-  "identifier": "io.github.luminoowo.pinboard",
+  "identifier": "io.github.luminoowo.recolo",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1430",
@@ -13,7 +14,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Pinboard",
+        "title": "Recolo",
         "width": 1360,
         "height": 860,
         "minWidth": 360,
@@ -30,10 +31,10 @@
     "targets": "all",
     "category": "Productivity",
     "publisher": "LuminoOwO",
-    "homepage": "https://github.com/LuminoOwO/pinboard-proto",
+    "homepage": "https://github.com/LuminoOwO/recolo",
     "license": "MIT",
     "copyright": "Copyright (c) 2026 LuminoOwO. MIT License.",
-    "shortDescription": "A pinboard for picking projects back up",
+    "shortDescription": "A cork board for your projects and everyday life",
     "longDescription": "Pin notes, links, pictures, files and folders on one big board, connect them with string and fold them into folders. The pin command and Claude (through MCP) can pin and unpin too.",
     "icon": [
       "icons/32x32.png",

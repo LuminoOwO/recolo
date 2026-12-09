@@ -1,4 +1,4 @@
-//! Syncs a Pinboard data folder with a `pinboard-server`.
+//! Syncs a Recolo data folder with a `recolo-server`.
 //!
 //! One round (`sync_all`): every local board that changed since the last round is sent to the
 //! server, which merges it and answers with the merged board; that is merged back locally
@@ -11,7 +11,7 @@
 //! how a board that's missing here is told apart: deleted here (→ delete on the server) or new
 //! on the server (→ fetch it).
 
-use pinboard_core::{write_atomic, Board, Store};
+use recolo_core::{write_atomic, Board, Store};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -24,7 +24,7 @@ pub type Result<T> = std::result::Result<T, String>;
 /// Biggest board or picture we read from the server.
 const MAX_BODY: u64 = 64 * 1024 * 1024;
 
-/// A pinboard-server and this device's token for it.
+/// A recolo-server and this device's token for it.
 pub struct Remote {
     base: String,
     auth: String,
@@ -60,7 +60,7 @@ struct ServerList {
     deleted: BTreeMap<String, u64>,
 }
 
-/// Turns what someone typed ("pinboard.example.com", "https://…/") into a base URL.
+/// Turns what someone typed ("recolo.example.com", "https://…/") into a base URL.
 pub fn normalize_url(url: &str) -> Result<String> {
     let url = url.trim().trim_end_matches('/');
     if url.is_empty() {
@@ -90,7 +90,7 @@ impl Remote {
     pub fn new(url: &str, token: &str) -> Result<Remote> {
         let token = token.trim();
         if token.is_empty() {
-            return Err("enter this device's token (make one on the server: pinboard-server token add <name>)".into());
+            return Err("enter this device's token (make one on the server: recolo-server token add <name>)".into());
         }
         // No limit on a whole request: a big photo over mobile data can take minutes. Instead give
         // up when connecting takes too long or the connection goes silent.
@@ -101,7 +101,7 @@ impl Remote {
             .timeout_per_read(Some(Duration::from_secs(60)))
             .timeout_per_write(Some(Duration::from_secs(60)))
             .timeout_recv_response(Some(Duration::from_secs(90)))
-            .user_agent(concat!("pinboard/", env!("CARGO_PKG_VERSION")))
+            .user_agent(concat!("recolo/", env!("CARGO_PKG_VERSION")))
             .build()
             .into();
         Ok(Remote { base: normalize_url(url)?, auth: format!("Bearer {token}"), agent })
@@ -148,12 +148,12 @@ impl Remote {
         serde_json::from_slice(body).map_err(|e| format!("{what}: unexpected answer from the server ({e})"))
     }
 
-    /// Checks that this is a pinboard-server and that it accepts the token. Returns the device name.
+    /// Checks that this is a recolo-server and that it accepts the token. Returns the device name.
     pub fn check(&self) -> Result<String> {
         let (code, body) = self.get("/api/ping")?;
-        let v: Value = serde_json::from_slice(&body).map_err(|_| format!("{} isn't a Pinboard server (answered {code})", self.base))?;
-        if v["app"] != "pinboard-server" {
-            return Err(format!("{} isn't a Pinboard server", self.base));
+        let v: Value = serde_json::from_slice(&body).map_err(|_| format!("{} isn't a Recolo server (answered {code})", self.base))?;
+        if v["app"] != "recolo-server" && v["app"] != "pinboard-server" {
+            return Err(format!("{} isn't a Recolo server", self.base));
         }
         if v["login"] != true {
             return Err("the server doesn't accept this device's token (removed, or mistyped)".into());
@@ -392,7 +392,7 @@ pub fn sync_all(store: &Store, remote: &Remote, state: &mut State) -> Result<Rep
     // Forget boards that are gone on both sides.
     state.boards.retain(|id, _| here.contains(id) || on_server.contains_key(id.as_str()));
     if report.problems.is_empty() {
-        state.last_ok = pinboard_core::now_ms();
+        state.last_ok = recolo_core::now_ms();
     }
     Ok(report)
 }

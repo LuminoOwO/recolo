@@ -1,5 +1,5 @@
 // In-memory stand-in for the Rust side, so the UI runs in a plain browser
-// (`npm run dev`) with a sample board. Simplified; the real rules live in pinboard-core.
+// (`npm run dev`) with a sample board. Simplified; the real rules live in recolo-core.
 
 import type { Board, Edge, NewPin, Pin, PinPatch, Removed } from "./types";
 import { FOLDED_H, FOLDED_W, FOLDER_BAR, FOLDER_H } from "./types";
@@ -19,18 +19,18 @@ function sample(): Board {
     updated: t,
     next: 20,
     pins: [
-      p({ id: "p1", kind: "note", x: 80, y: 90, w: 230, title: "Pinboard app", text: "Physical feel, folders squash pins together, string between stuff. Claude can pin too.", color: "red" }),
+      p({ id: "p1", kind: "note", x: 80, y: 90, w: 230, title: "Recolo app", text: "Physical feel, folders squash pins together, string between stuff. Claude can pin too.", color: "red" }),
       p({ id: "p2", kind: "link", x: 380, y: 70, w: 260, title: "Frutiger Aero Archive", url: "https://frutigeraeroarchive.org/", color: "blue" }),
       p({ id: "p3", kind: "image", x: 700, y: 60, w: 260, asset: "moodboard-sky.png", color: "green" }),
       p({ id: "p4", kind: "folder", x: 1040, y: 80, w: 480, h: 320, title: "ThinkPad T580 mods", folded: true }),
       p({ id: "p5", kind: "note", x: 1060, y: 130, w: 220, parent: "p4", text: "- [ ] charge thresholds 75/80\n- [x] swap BAT1 to front\n- [ ] undervolt -50 mV test", title: "TLP + undervolt" }),
       p({ id: "p6", kind: "file", x: 1300, y: 140, w: 240, parent: "p4", path: "/home/me/thinkpad/battery-log.csv" }),
-      p({ id: "p7", kind: "link", x: 80, y: 330, w: 260, title: "pinboard-proto", url: "https://github.com/LuminoOwO/pinboard-proto", color: "purple" }),
+      p({ id: "p7", kind: "link", x: 80, y: 330, w: 260, title: "recolo", url: "https://github.com/LuminoOwO/recolo", color: "purple" }),
       p({ id: "p8", kind: "folder", x: 400, y: 340, w: 560, h: 300, title: "Homelab rack" }),
       p({ id: "p9", kind: "note", x: 420, y: 400, w: 170, parent: "p8", text: "10\" rack, 4U: switch, Pi 5, the old NAS", color: "yellow" }),
       p({ id: "p10", kind: "link", x: 610, y: 400, w: 220, parent: "p8", title: "Wake-on-LAN", url: "https://wiki.archlinux.org/title/Wake-on-LAN" }),
       p({ id: "p11", kind: "file", x: 420, y: 540, w: 240, parent: "p8", path: "/home/me/homelab/inventory.ods" }),
-      p({ id: "p12", kind: "dir", x: 1060, y: 470, w: 240, path: "/home/me/Projects/pinboard-proto", color: "yellow" }),
+      p({ id: "p12", kind: "dir", x: 1060, y: 470, w: 240, path: "/home/me/Projects/recolo", color: "yellow" }),
       p({ id: "p13", kind: "image", x: 80, y: 520, w: 240, asset: "desk-setup.jpg", color: "blue" }),
       p({ id: "p14", kind: "note", x: 0, y: 0, w: 220, inbox: true, by: "claude", text: "Idea from Claude: pin colour = tag, filter by colour." }),
     ],
@@ -73,7 +73,7 @@ function addPin(b: Board, n: NewPin): Pin {
   const t = now();
   const id = `p${b.next++}`;
   const w = n.w ?? ({ note: 220, link: 260, image: 260, file: 240, dir: 240, folder: 480 } as const)[n.kind];
-  // Like pinboard-core: the tray only for pins without a folder or a spot (they sit at 0,0 there);
+  // Like recolo-core: the tray only for pins without a folder or a spot (they sit at 0,0 there);
   // without a spot, a pin in a folder goes inside the folder.
   const inbox = !!n.inbox && !n.parent && n.x == null;
   const f = n.parent ? b.pins.find((x) => x.id === n.parent) : undefined;
@@ -186,7 +186,7 @@ export async function mock(cmd: string, a: Record<string, any>): Promise<unknown
       return save(b);
     }
     case "get_location":
-      return { current: mockLocation ?? "~/.local/share/pinboard", chosen: mockLocation, system: "~/.local/share/pinboard", env: false };
+      return { current: mockLocation ?? "~/.local/share/recolo", chosen: mockLocation, system: "~/.local/share/recolo", env: false };
     case "set_location":
       mockLocation = a.dir;
       return null;
@@ -217,7 +217,7 @@ export async function mock(cmd: string, a: Record<string, any>): Promise<unknown
       mockSettings.video = structuredClone(a.settings.video);
       return null;
     case "video_info":
-      return { ffmpeg: "ffmpeg version 7.1 (browser preview)", cache_dir: mockSettings.video.cache_dir || "~/.cache/io.github.luminoowo.pinboard/video", default_cache_dir: "~/.cache/io.github.luminoowo.pinboard/video", files: converted.size, bytes: converted.size * 4_800_000 };
+      return { ffmpeg: "ffmpeg version 7.1 (browser preview)", cache_dir: mockSettings.video.cache_dir || "~/.cache/io.github.luminoowo.recolo/video", default_cache_dir: "~/.cache/io.github.luminoowo.recolo/video", files: converted.size, bytes: converted.size * 4_800_000 };
     case "video_cached":
       return converted.has(`${a.board}/${a.id}`);
     case "video_convert": {
@@ -254,7 +254,7 @@ export async function mock(cmd: string, a: Record<string, any>): Promise<unknown
         if (a.label) e.label = a.label;
         b.edges.push(e);
       } else if (a.label !== null && a.label !== undefined) {
-        // Same as pinboard-core: a label replaces the old one, an empty one removes it.
+        // Same as recolo-core: a label replaces the old one, an empty one removes it.
         if (String(a.label).trim()) old.label = String(a.label).trim();
         else delete old.label;
       }

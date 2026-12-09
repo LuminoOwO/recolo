@@ -1,11 +1,14 @@
-# pinboard-proto
+# Recolo
 
-A pinboard for picking projects back up: one big cork board in a Windows 7
-skin (light and dark), with notes, links, pictures, files and folders pinned
-to it, string between them, and folders that fold pins away to free up space.
-The `pin` command and Claude (through MCP) can pin and unpin too.
+**Recolo** (Latin *recolere*: to go over again, to cultivate again, to call to mind) is a cork
+board for remembering projects and the things that matter in them, for planning and keeping
+track, and for everyday life. Notes, links, pictures, files and folders get pinned to one big
+board, with string between them and folders that fold pins away to free up space. The
+`recolo` command and AI assistants like Claude (through MCP, also as a claude.ai connector)
+can pin and unpin too, and your own server keeps all your devices in sync.
 
-*(Working name. Rust + Tauri 2; Linux runs on Chromium, Windows on WebView2, Android on its WebView.)*
+*(Rust + Tauri 2; Linux runs on Chromium, Windows on WebView2, Android on its WebView. The
+current look is Windows 7 with a cork pinwall, light and dark. Formerly called Pinboard.)*
 
 ## What's on the board
 
@@ -34,39 +37,39 @@ they never mess up your layout.
   `Home`/`Ctrl+0` show everything, `F` zoom to the selection, `Esc` close/cancel. `?` (or right-click the cork) lists them all.
 - **Boards:** the Boards button switches, makes, renames and deletes boards.
 
-## The `pin` command
+## The `recolo` command
 
 ```sh
-pin add note "rewrite dotfiles as stow packages" --color green
-pin add note "- [ ] thresholds 75/80\n- [ ] undervolt test" --title "TLP" --in "ThinkPad"
-pin add link wiki.archlinux.org/title/TLP --title "TLP wiki"
-pin add image ~/Pictures/desk.jpg
-pin add file ~/thinkpad/battery-log.csv
-pin add dir ~/Projects/pinboard-proto
-pin add folder "Homelab rack" p3 p4      # a folder around pins p3 and p4
-pin connect "TLP" battery-log --label logs
-pin fold "Homelab rack"
-pin mv p7 --in "Homelab rack"            # or --out, or --at 400,300
-pin ls --tree
-pin search undervolt
-pin rm p7
-pin boards / pin board new "Homelab" / pin -b homelab ls
+recolo add note "rewrite dotfiles as stow packages" --color green
+recolo add note "- [ ] thresholds 75/80\n- [ ] undervolt test" --title "TLP" --in "ThinkPad"
+recolo add link wiki.archlinux.org/title/TLP --title "TLP wiki"
+recolo add image ~/Pictures/desk.jpg
+recolo add file ~/thinkpad/battery-log.csv
+recolo add dir ~/Projects/recolo
+recolo add folder "Homelab rack" p3 p4      # a folder around pins p3 and p4
+recolo connect "TLP" battery-log --label logs
+recolo fold "Homelab rack"
+recolo mv p7 --in "Homelab rack"            # or --out, or --at 400,300
+recolo ls --tree
+recolo search undervolt
+recolo rm p7
+recolo boards / recolo board new "Homelab" / recolo -b homelab ls
 ```
 
 Pins can be named by id (`p12`) or by (part of) their title. `--json` prints
-JSON. The app redraws by itself when `pin` changes something.
+JSON. The app redraws by itself when `recolo` changes something.
 
 ## Claude
 
 **Step-by-step guide: [docs/connect-ai.md](docs/connect-ai.md)** (Claude Code, Claude Desktop,
 other AI apps, what the AI can see, things to try, troubleshooting).
 
-`pinboard-mcp` is an MCP server (stdio). It lets Claude (or any other MCP client)
+`recolo-mcp` is an MCP server (stdio). It lets Claude (or any other MCP client)
 list and read boards, search pins, pin, unpin, move, connect, make folders and fold them.
 
 **Nothing is shared by default.** An AI assistant only sees boards you share with it:
 tick **AI** next to the board in the Boards panel
-(`pin board share <board> on|off` in a terminal). On a shared board, a pin's or folder's
+(`recolo board share <board> on|off` in a terminal). On a shared board, a pin's or folder's
 right-click menu sets what AI may do with it (a folder's choice covers everything inside):
 
 - *AI can read and change it* (the default)
@@ -78,25 +81,25 @@ The MCP server can't change these settings. Boards Claude creates itself start o
 **Claude Code**
 
 ```sh
-claude mcp add --scope user pinboard -- pinboard-mcp
+claude mcp add --scope user recolo -- recolo-mcp
 ```
 
-**claude.ai and the Claude apps** (with your boards on `pinboard-server`): add a custom
+**claude.ai and the Claude apps** (with your boards on `recolo-server`): add a custom
 connector at <https://claude.ai/customize/connectors> with the URL `https://<your server>/mcp` and approve it with a device token
 ([details](docs/connect-ai.md#claudeai-and-the-claude-apps-connector)).
 
 **Claude Desktop** (`claude_desktop_config.json`):
 
 ```json
-{ "mcpServers": { "pinboard": { "command": "pinboard-mcp" } } }
+{ "mcpServers": { "recolo": { "command": "recolo-mcp" } } }
 ```
 
-Use the full path (e.g. `/usr/bin/pinboard-mcp`, `~/.local/bin/pinboard-mcp`,
-or `C:\\...\\pinboard-mcp.exe`) if it isn't on your `PATH`.
+Use the full path (e.g. `/usr/bin/recolo-mcp`, `~/.local/bin/recolo-mcp`,
+or `C:\\...\\recolo-mcp.exe`) if it isn't on your `PATH`.
 
 ## On your own server
 
-`pinboard-server` keeps the boards on an always-on machine (a home server or a small VPS, in a
+`recolo-server` keeps the boards on an always-on machine (a home server or a small VPS, in a
 Podman or Docker container) and keeps your devices in sync: in the app, **Settings → Sync with
 your server**, enter its address and the device's token. Boards, pictures and deletions sync both
 ways, also after being offline (changes made on two devices are merged pin by pin). The server
@@ -104,38 +107,38 @@ also serves the board as a web page, so any browser can open it. Setup:
 [docs/server.md](docs/server.md).
 
 ```sh
-podman run -d --name pinboard -p 8787:8787 -v pinboard-data:/data ghcr.io/luminoowo/pinboard-server:latest
-podman exec pinboard pinboard-server token add "my phone"
+podman run -d --name recolo -p 8787:8787 -v recolo-data:/data ghcr.io/luminoowo/recolo-server:latest
+podman exec recolo recolo-server token add "my phone"
 ```
 
 ## Where boards live
 
 One folder per board, plain JSON plus a folder of pictures, shared by the app,
-`pin` and the MCP server:
+`recolo` and the MCP server:
 
-- Linux: `~/.local/share/pinboard/boards/<board>/board.json`
-- Windows: `%APPDATA%\pinboard\boards\<board>\board.json`
-- Android: inside the app (no `pin` / Claude there; sync it with your server instead)
+- Linux: `~/.local/share/recolo/boards/<board>/board.json`
+- Windows: `%APPDATA%\recolo\boards\<board>\board.json`
+- Android: inside the app (no `recolo` / Claude there; sync it with your server instead)
 
 To use another folder (a synced one, a git repo), pick it in **Settings → Board folder**
-(it can copy your boards there; the choice is saved in `~/.config/pinboard/location`, so
-`pin` and the MCP server follow it too). `PINBOARD_DIR` still wins over that. Deleted
-boards go to `<data>/trash/`. `pin path` prints the folder in use.
+(it can copy your boards there; the choice is saved in `~/.config/recolo/location`, so
+`recolo` and the MCP server follow it too). `RECOLO_DIR` still wins over that. Deleted
+boards go to `<data>/trash/`. `recolo path` prints the folder in use.
 
 ## Install
 
-Running your own `pinboard-server`? It offers the latest builds at `/downloads/` too (fast at home).
+Running your own `recolo-server`? It offers the latest builds at `/downloads/` too (fast at home).
 
-Builds are on the [Releases page](https://github.com/LuminoOwO/pinboard-proto/releases) (the `dev`
+Builds are on the [Releases page](https://github.com/LuminoOwO/recolo/releases) (the `dev`
 pre-release is the latest Linux build of `main`); GitHub Actions makes them all:
 
 - **Linux** (`.deb`, `.rpm`, `.tar.gz`; x86_64 and ARM): runs on Chromium, which
   brings its own GPU-accelerated engine (WebKitGTK draws without the GPU on
   NVIDIA + X11). Needs GTK 4.14+: Mint 22 / Ubuntu 24.04+, Debian 13+, Fedora 40+.
-  The packages include `pin` and `pinboard-mcp`.
-  `sudo apt install ./pinboard_<version>_amd64.deb`, or unpack the tarball and run `./install.sh` (no root).
-- **Windows**: `Pinboard_<version>_x64-setup.exe`, plus `pinboard-cli-…-windows-x64.zip` with `pin.exe` and `pinboard-mcp.exe`.
-- **Android**: `Pinboard_<version>_android.apk`. Without signing secrets in the
+  The packages include `recolo` and `recolo-mcp`.
+  `sudo apt install ./recolo_<version>_amd64.deb`, or unpack the tarball and run `./install.sh` (no root).
+- **Windows**: `Recolo_<version>_x64-setup.exe`, plus `recolo-cli-…-windows-x64.zip` with `recolo.exe` and `recolo-mcp.exe`.
+- **Android**: `Recolo_<version>_android.apk`. Without signing secrets in the
   repo, each build is signed with a one-off key, so updating means uninstalling
   first. To keep one key: add `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`,
   `ANDROID_KEY_ALIAS` (and `ANDROID_KEY_PASSWORD`) as repository secrets.
@@ -146,8 +149,8 @@ To start a build: push a branch named `build-check/<anything>`, or a tag `v0.1.0
 
 ```sh
 npm install
-cargo test --workspace                 # core, pin, MCP server
-cargo build --release -p pin-cli -p pinboard-mcp
+cargo test --workspace                 # core, CLI, MCP server
+cargo build --release -p recolo-cli -p recolo-mcp
 
 npm run dev                            # the board in a browser, with sample data (nothing saved)
 npm run tauri dev                      # the app on WebKitGTK (fine for quick work)
@@ -166,11 +169,11 @@ The Chromium build uses Tauri's unreleased CEF runtime, pinned in
 ### Layout
 
 ```
-crates/pinboard-core   boards, pins, folders, lines, the data folder (with file locks)
-crates/pin-cli         the `pin` command
-crates/pinboard-mcp    the MCP server for Claude
-crates/pinboard-server the sync server + web page
-crates/pinboard-sync   syncing a board folder with the server (used by the app)
+crates/recolo-core   boards, pins, folders, lines, the data folder (with file locks)
+crates/recolo-cli         the `recolo` command
+crates/recolo-mcp    the MCP server for Claude
+crates/recolo-server the sync server + web page
+crates/recolo-sync   syncing a board folder with the server (used by the app)
 src-tauri/             the app (Tauri 2): commands, picture protocol, folder watcher
 src/                   the board (TypeScript + 7.css, no framework)
 ```

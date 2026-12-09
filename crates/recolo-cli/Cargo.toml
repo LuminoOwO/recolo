@@ -1,17 +1,17 @@
 [package]
-name = "pin-cli"
-description = "pin: add, move, connect and fold pins on your pinboard from the terminal"
+name = "recolo-cli"
+description = "recolo: add, move, connect and fold pins on your Recolo boards from the terminal (no arguments: start the app)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 
 [[bin]]
-name = "pin"
+name = "recolo"
 path = "src/main.rs"
 
 [dependencies]
-pinboard-core = { path = "../pinboard-core" }
+recolo-core = { path = "../recolo-core" }
 clap = { version = "4", features = ["derive"] }
 serde_json = "1"
 

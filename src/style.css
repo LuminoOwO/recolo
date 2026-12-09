@@ -1,4 +1,4 @@
-/* Pinboard: a cork pinwall in a Windows 7 (7.css) shell. Light and dark. */
+/* Recolo: a cork pinwall in a Windows 7 (7.css) shell. Light and dark. */
 
 :root {
   --font: 9pt "Segoe UI", "SegoeUI", "Noto Sans", Ubuntu, "DejaVu Sans", sans-serif;
@@ -398,7 +398,7 @@ html[data-strings="hidden"] #strings, html[data-strings="hidden"] #tags, html[da
 #b-settings .sync-dot[data-s="error"] { background: #e8a317; }
 :root[data-theme="dark"] #settings select, :root[data-theme="dark"] #settings input[type="number"] { background-color: #1d2228; color: #e6edf5; }
 
-/* Logging in to pinboard-server */
+/* Logging in to recolo-server */
 .login-shade { background: rgba(0, 0, 0, 0.35); }
 #login code { font-size: 11px; }
 #login .login-err { color: #b3261e; min-height: 1em; margin: 6px 0 0; }

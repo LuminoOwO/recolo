@@ -1,14 +1,14 @@
-//! pinboard-server: keeps your boards on a server (e.g. in a container on a home server) and syncs
+//! recolo-server: keeps your boards on a server (e.g. in a container on a home server) and syncs
 //! them with your devices; also serves the board as a web page.
 //!
-//!     pinboard-server                      serve (PINBOARD_LISTEN, PINBOARD_WEB, PINBOARD_DIR)
-//!     pinboard-server token add "phone"    make a device token (shown once)
-//!     pinboard-server token list
-//!     pinboard-server token rm "phone"
-//!     pinboard-server ai list              AI apps connected over OAuth (claude.ai connector)
-//!     pinboard-server ai rm <id|all>
+//!     recolo-server                      serve (RECOLO_LISTEN, RECOLO_WEB, RECOLO_DIR)
+//!     recolo-server token add "phone"    make a device token (shown once)
+//!     recolo-server token list
+//!     recolo-server token rm "phone"
+//!     recolo-server ai list              AI apps connected over OAuth (claude.ai connector)
+//!     recolo-server ai rm <id|all>
 
-use pinboard_server::web;
+use recolo_server::web;
 
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
@@ -16,14 +16,14 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 #[derive(Parser)]
-#[command(name = "pinboard-server", version, about = "Keeps your boards on a server and syncs them with your devices")]
+#[command(name = "recolo-server", version, about = "Keeps your boards on a server and syncs them with your devices")]
 struct Cli {
     #[command(subcommand)]
     cmd: Option<Cmd>,
-    /// Address to listen on (default: $PINBOARD_LISTEN or 0.0.0.0:8787)
+    /// Address to listen on (default: $RECOLO_LISTEN or 0.0.0.0:8787)
     #[arg(long, global = true)]
     listen: Option<String>,
-    /// Folder with the built web page (default: $PINBOARD_WEB, else none)
+    /// Folder with the built web page (default: $RECOLO_WEB, else none)
     #[arg(long, global = true)]
     web: Option<PathBuf>,
 }
@@ -64,35 +64,35 @@ enum TokenCmd {
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
-    let store = match pinboard_core::Store::open_default() {
+    let store = match recolo_core::Store::open_default() {
         Ok(s) => s,
         Err(e) => {
-            eprintln!("pinboard-server: {e}");
+            eprintln!("recolo-server: {e}");
             return ExitCode::FAILURE;
         }
     };
-    let web_dir = cli.web.or_else(|| std::env::var_os("PINBOARD_WEB").filter(|v| !v.is_empty()).map(PathBuf::from));
+    let web_dir = cli.web.or_else(|| recolo_core::env_os("WEB").map(PathBuf::from));
     let mut server = web::Server::new(store, web_dir);
     let result = match cli.cmd.unwrap_or(Cmd::Serve) {
         Cmd::Serve => {
-            let listen = cli.listen.or_else(|| std::env::var("PINBOARD_LISTEN").ok().filter(|v| !v.is_empty())).unwrap_or_else(|| "0.0.0.0:8787".into());
+            let listen = cli.listen.or_else(|| recolo_core::env("LISTEN")).unwrap_or_else(|| "0.0.0.0:8787".into());
             // The apps to download, mirrored from GitHub (only while serving).
-            server.downloads = pinboard_server::downloads::Downloads::from_env(server.store.root());
+            server.downloads = recolo_server::downloads::Downloads::from_env(server.store.root());
             if let Some(d) = &server.downloads {
                 d.start();
             }
             if server.tokens.list().is_empty() {
-                eprintln!("No device tokens yet: make one with `pinboard-server token add <name>` to log in.");
+                eprintln!("No device tokens yet: make one with `recolo-server token add <name>` to log in.");
             }
             web::serve(Arc::new(server), &listen)
         }
         Cmd::Token { cmd: TokenCmd::Add { name } } => server.tokens.add(&name).map(|t| {
-            println!("Token for {name} (shown only now):\n\n  {t}\n\nEnter it in Pinboard's sync settings or on the web page's login.");
+            println!("Token for {name} (shown only now):\n\n  {t}\n\nEnter it in Recolo's sync settings or on the web page's login.");
         }),
         Cmd::Token { cmd: TokenCmd::List } => {
             let list = server.tokens.list();
             if list.is_empty() {
-                println!("No tokens yet. Make one: pinboard-server token add <name>");
+                println!("No tokens yet. Make one: recolo-server token add <name>");
             }
             for t in list {
                 let used = if t.last_used == 0 { "never used".to_string() } else { format!("last used {}", ago(t.last_used)) };
@@ -113,7 +113,7 @@ fn main() -> ExitCode {
             Ok(())
         }
         Cmd::Ai { cmd: AiCmd::Rm { id } } => match server.oauth.revoke(&id) {
-            0 => Err(format!("no connected AI app with the id '{id}' (see: pinboard-server ai list)")),
+            0 => Err(format!("no connected AI app with the id '{id}' (see: recolo-server ai list)")),
             n => {
                 println!("Disconnected {n} AI app{}.", if n == 1 { "" } else { "s" });
                 Ok(())
@@ -123,14 +123,14 @@ fn main() -> ExitCode {
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("pinboard-server: {e}");
+            eprintln!("recolo-server: {e}");
             ExitCode::FAILURE
         }
     }
 }
 
 fn ago(ms: u64) -> String {
-    let s = pinboard_core::now_ms().saturating_sub(ms) / 1000;
+    let s = recolo_core::now_ms().saturating_sub(ms) / 1000;
     match s {
         0..=59 => "just now".into(),
         60..=3599 => format!("{} min ago", s / 60),
@@ -142,7 +142,7 @@ fn ago(ms: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pinboard_core::{Board, NewPin, Kind};
+    use recolo_core::{Board, NewPin, Kind};
     use serde_json::{json, Value};
     use std::io::{Read, Write};
     use std::net::TcpStream;
@@ -185,7 +185,7 @@ mod tests {
 
     fn start() -> (tempfile::TempDir, String, String) {
         let d = tempfile::tempdir().unwrap();
-        let store = pinboard_core::Store::open(d.path()).unwrap();
+        let store = recolo_core::Store::open(d.path()).unwrap();
         let server = web::Server::new(store, None);
         let token = server.tokens.add("test laptop").unwrap();
         let addr = web::spawn(Arc::new(server));
@@ -208,10 +208,10 @@ mod tests {
     fn a_token_removed_from_the_command_line_stops_working_at_once() {
         let (d, addr, token) = start();
         assert_eq!(http(&addr, "GET", "/api/boards", Some(&token), b"").0, 200);
-        // `pinboard-server token rm` runs as another process with its own copy of the list.
-        pinboard_server::auth::Tokens::open(d.path()).remove("test laptop").unwrap();
+        // `recolo-server token rm` runs as another process with its own copy of the list.
+        recolo_server::auth::Tokens::open(d.path()).remove("test laptop").unwrap();
         assert_eq!(http(&addr, "GET", "/api/boards", Some(&token), b"").0, 401);
-        let new = pinboard_server::auth::Tokens::open(d.path()).add("test laptop").unwrap();
+        let new = recolo_server::auth::Tokens::open(d.path()).add("test laptop").unwrap();
         assert_eq!(http(&addr, "GET", "/api/boards", Some(&new), b"").0, 200, "a new one works right away too");
     }
 
@@ -236,7 +236,7 @@ mod tests {
     }
 
     fn query(url: &str, key: &str) -> Option<String> {
-        pinboard_server::oauth::parse_form(url.split_once('?')?.1).get(key).cloned()
+        recolo_server::oauth::parse_form(url.split_once('?')?.1).get(key).cloned()
     }
 
     #[test]
@@ -245,7 +245,7 @@ mod tests {
         use sha2::{Digest, Sha256};
         let (d, addr, token) = start();
         // One board shared with AI, one private.
-        let store = pinboard_core::Store::open(d.path()).unwrap();
+        let store = recolo_core::Store::open(d.path()).unwrap();
         let shared = store.create("Ideas for Claude").unwrap();
         store.update(&shared.id, |b| { b.set_ai_share(true); Ok(()) }).unwrap();
         store.create("Diary").unwrap();
@@ -272,10 +272,10 @@ mod tests {
         // 3. The user sees the approval page and allows it with a device token.
         let verifier = "a-long-random-verifier-string-that-is-at-least-43-characters-long";
         let challenge = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
-        let auth_url = pinboard_server::oauth::with_query("/oauth/authorize", &[("response_type", "code"), ("client_id", &client_id), ("redirect_uri", cb), ("code_challenge", &challenge), ("code_challenge_method", "S256"), ("state", "xyz"), ("scope", "boards")]);
+        let auth_url = recolo_server::oauth::with_query("/oauth/authorize", &[("response_type", "code"), ("client_id", &client_id), ("redirect_uri", cb), ("code_challenge", &challenge), ("code_challenge_method", "S256"), ("state", "xyz"), ("scope", "boards")]);
         let (code, head, page) = req(&addr, "GET", &auth_url, "", b"");
         assert_eq!(code, 200);
-        assert!(page.contains("Connect Claude to your Pinboard?") && page.contains("claude.ai"), "{page}");
+        assert!(page.contains("Connect Claude to your Recolo?") && page.contains("claude.ai"), "{page}");
         assert!(head.contains("X-Frame-Options: DENY"));
         let rid = page.split("name=request value=\"").nth(1).unwrap().split('"').next().unwrap().to_string();
         let (code, _, page) = req(&addr, "POST", "/oauth/authorize", form, format!("request={rid}&token=pb_wrong&answer=allow").as_bytes());
@@ -302,7 +302,7 @@ mod tests {
         let mcp = |b: Value| { let (c, _, body) = req(&addr, "POST", "/mcp", &bearer, b.to_string().as_bytes()); (c, serde_json::from_str::<Value>(&body).unwrap_or(Value::Null)) };
         let (c, v) = mcp(json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "claude-ai", "version": "1"}}}));
         assert_eq!(c, 200);
-        assert_eq!(v["result"]["serverInfo"]["name"], "pinboard");
+        assert_eq!(v["result"]["serverInfo"]["name"], "recolo");
         assert_eq!(req(&addr, "POST", "/mcp", &bearer, br#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#).0, 202);
         let (_, v) = mcp(json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}));
         let pin = v["result"]["tools"].as_array().unwrap().iter().find(|t| t["name"] == "pin").unwrap().clone();
@@ -335,10 +335,10 @@ mod tests {
         let (_, head, _) = req(&addr, "POST", "/oauth/authorize", form, format!("request={rid}&token={token}&answer=allow").as_bytes());
         let c2 = query(&location(&head), "code").unwrap();
         assert_eq!(tok(format!("grant_type=authorization_code&code={c2}&client_id={client_id}&code_verifier=wrong-verifier-wrong-verifier-wrong-verifier")).0, 400, "PKCE");
-        let server_oauth = pinboard_server::oauth::OAuth::open(d.path());
+        let server_oauth = recolo_server::oauth::OAuth::open(d.path());
         assert_eq!(server_oauth.grants().len(), 1);
         assert_eq!(server_oauth.revoke("all"), 1);
-        assert_eq!(ping(&access2), 401, "revoked with `pinboard-server ai rm` (another process): locked out");
+        assert_eq!(ping(&access2), 401, "revoked with `recolo-server ai rm` (another process): locked out");
     }
 
     /// A fake GitHub: GET /repos/o/r/releases/tags/dev answers `release`, /files/<name> the bytes.
@@ -364,27 +364,27 @@ mod tests {
 
     #[test]
     fn downloads_mirror_the_release_and_serve_it() {
-        use pinboard_server::downloads::Downloads;
+        use recolo_server::downloads::Downloads;
         let d = tempfile::tempdir().unwrap();
         let deb = vec![7u8; 300_000];
         let apk = b"PK\x03\x04 android".to_vec();
-        let files = Arc::new(std::sync::Mutex::new(std::collections::HashMap::from([("pinboard_0.1.0_amd64.deb".to_string(), deb.clone()), ("pinboard_0.1.0_android.apk".to_string(), apk.clone())])));
+        let files = Arc::new(std::sync::Mutex::new(std::collections::HashMap::from([("recolo_0.1.0_amd64.deb".to_string(), deb.clone()), ("recolo_0.1.0_android.apk".to_string(), apk.clone())])));
         let release = Arc::new(std::sync::Mutex::new(Value::Null));
         let hits = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let gh = fake_github(release.clone(), files.clone(), hits.clone());
         let asset = |n: &str, size: usize, upd: &str| json!({"name": n, "size": size, "updated_at": upd, "browser_download_url": format!("{gh}/files/{n}")});
-        *release.lock().unwrap() = json!({"name": "Dev build", "target_commitish": "45de760abcdef", "assets": [asset("pinboard_0.1.0_amd64.deb", deb.len(), "t1"), asset("pinboard_0.1.0_android.apk", apk.len(), "t1"), asset("../evil", 1, "t1")]});
+        *release.lock().unwrap() = json!({"name": "Dev build", "target_commitish": "45de760abcdef", "assets": [asset("recolo_0.1.0_amd64.deb", deb.len(), "t1"), asset("recolo_0.1.0_android.apk", apk.len(), "t1"), asset("../evil", 1, "t1")]});
         let dl = Arc::new(Downloads::new(d.path(), &gh, "o/r", "dev"));
         assert_eq!(dl.check().unwrap(), 2, "both files fetched, the bad name skipped");
-        let store = pinboard_core::Store::open(d.path()).unwrap();
+        let store = recolo_core::Store::open(d.path()).unwrap();
         let mut server = web::Server::new(store, None);
         server.downloads = Some(dl.clone());
         let addr = web::spawn(Arc::new(server));
         let (code, _, page) = http(&addr, "GET", "/downloads/", None, b"");
         let page = String::from_utf8_lossy(&page).to_string();
         assert_eq!(code, 200, "no login needed");
-        assert!(page.contains("pinboard_0.1.0_amd64.deb") && page.contains("Android") && page.contains("45de760"), "{page}");
-        let (code, head, body) = http(&addr, "GET", "/downloads/pinboard_0.1.0_amd64.deb", None, b"");
+        assert!(page.contains("recolo_0.1.0_amd64.deb") && page.contains("Android") && page.contains("45de760"), "{page}");
+        let (code, head, body) = http(&addr, "GET", "/downloads/recolo_0.1.0_amd64.deb", None, b"");
         assert_eq!((code, body.len()), (200, deb.len()));
         assert!(head.contains("application/vnd.debian.binary-package") && head.contains("attachment"), "{head}");
         assert_eq!(http(&addr, "GET", "/downloads/..%2Fmirror.json", None, b"").0, 404);
@@ -395,16 +395,16 @@ mod tests {
         assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), before);
         // A new build of the .deb, the .apk gone from the release.
         let deb2 = vec![9u8; 250_000];
-        files.lock().unwrap().insert("pinboard_0.1.0_amd64.deb".into(), deb2.clone());
-        *release.lock().unwrap() = json!({"name": "Dev build", "target_commitish": "abc", "assets": [asset("pinboard_0.1.0_amd64.deb", deb2.len(), "t2")]});
+        files.lock().unwrap().insert("recolo_0.1.0_amd64.deb".into(), deb2.clone());
+        *release.lock().unwrap() = json!({"name": "Dev build", "target_commitish": "abc", "assets": [asset("recolo_0.1.0_amd64.deb", deb2.len(), "t2")]});
         assert_eq!(dl.check().unwrap(), 1);
-        assert_eq!(http(&addr, "GET", "/downloads/pinboard_0.1.0_amd64.deb", None, b"").2, deb2);
-        assert_eq!(http(&addr, "GET", "/downloads/pinboard_0.1.0_android.apk", None, b"").0, 404, "gone from the release, gone here");
+        assert_eq!(http(&addr, "GET", "/downloads/recolo_0.1.0_amd64.deb", None, b"").2, deb2);
+        assert_eq!(http(&addr, "GET", "/downloads/recolo_0.1.0_android.apk", None, b"").0, 404, "gone from the release, gone here");
         // A cut-off download isn't served.
-        files.lock().unwrap().insert("pinboard_0.1.0_amd64.deb".into(), vec![1u8; 10]);
-        *release.lock().unwrap() = json!({"assets": [asset("pinboard_0.1.0_amd64.deb", 250_001, "t3")]});
+        files.lock().unwrap().insert("recolo_0.1.0_amd64.deb".into(), vec![1u8; 10]);
+        *release.lock().unwrap() = json!({"assets": [asset("recolo_0.1.0_amd64.deb", 250_001, "t3")]});
         assert!(dl.check().is_err());
-        assert_eq!(http(&addr, "GET", "/downloads/pinboard_0.1.0_amd64.deb", None, b"").2, deb2, "the old good file stays");
+        assert_eq!(http(&addr, "GET", "/downloads/recolo_0.1.0_amd64.deb", None, b"").2, deb2, "the old good file stays");
     }
 
     #[test]
@@ -484,7 +484,7 @@ mod tests {
         let (code, _, body) = http(&addr, "POST", "/api/cmd/add_paths", t, json!({"board": id, "paths": ["/etc"], "x": 0, "y": 0}).to_string().as_bytes());
         assert_eq!(code, 400, "the server never pins its own files: {}", String::from_utf8_lossy(&body));
         let png = b"\x89PNG\r\n\x1a\nfake";
-        let name = format!("cat-{}.png", pinboard_core::fingerprint(png));
+        let name = format!("cat-{}.png", recolo_core::fingerprint(png));
         assert_eq!(http(&addr, "PUT", &format!("/api/boards/{id}/assets/{name}"), t, &png[..10]).0, 400, "a cut-off upload is refused");
         assert_eq!(http(&addr, "PUT", &format!("/api/boards/{id}/assets/{name}"), t, png).0, 201);
         let (code, head, body) = http(&addr, "GET", &format!("/api/boards/{id}/assets/{name}"), t, b"");

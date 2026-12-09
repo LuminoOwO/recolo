@@ -1,12 +1,12 @@
-//! `pin`: the pinboard from the terminal. Works while the app is open; it redraws by itself.
+//! `recolo`: your boards from the terminal. Works while the app is open; it redraws by itself.
 
 use clap::{Parser, Subcommand};
-use pinboard_core::{AiRule, Board, Kind, NewPin, PinPatch, Store};
+use recolo_core::{AiRule, Board, Kind, NewPin, PinPatch, Store};
 use std::path::Path;
 use std::process::ExitCode;
 
 #[derive(Parser)]
-#[command(name = "pin", version, about = "Pin and unpin things on your pinboard", long_about = None)]
+#[command(name = "recolo", version, about = "Pin and unpin things on your Recolo boards (no arguments: start the app)", long_about = None)]
 struct Cli {
     /// Board name or id (default: the default board)
     #[arg(short, long, global = true)]
@@ -98,7 +98,7 @@ enum BoardCmd {
     Rename { board: String, name: String },
     /// Move a board to the trash folder
     Rm { board: String },
-    /// Make this the board `pin` uses without -b
+    /// Make this the board `recolo` uses without -b
     Default { board: String },
     /// Share a board with AI assistants (the MCP server), or stop sharing it: on / off
     Share { board: String, on_off: String },
@@ -179,18 +179,50 @@ fn abs(p: &str) -> Result<String, String> {
     Ok(full.to_string_lossy().to_string())
 }
 
+/// Starts the Recolo app if it's installed: `recolo-app` beside this program, else on the PATH.
+/// `None`: there's no app here (only the command line), so show the help instead.
+fn start_app() -> Option<ExitCode> {
+    let name = if cfg!(windows) { "recolo-app.exe" } else { "recolo-app" };
+    let beside = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join(name))).filter(|p| p.is_file());
+    let on_path = || std::env::var_os("PATH").and_then(|paths| std::env::split_paths(&paths).map(|d| d.join(name)).find(|p| p.is_file()));
+    let app = beside.or_else(on_path)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        let err = std::process::Command::new(&app).exec();
+        eprintln!("recolo: can't start {}: {err}", app.display());
+        Some(ExitCode::FAILURE)
+    }
+    #[cfg(not(unix))]
+    {
+        match std::process::Command::new(&app).spawn() {
+            Ok(_) => Some(ExitCode::SUCCESS),
+            Err(e) => {
+                eprintln!("recolo: can't start {}: {e}", app.display());
+                Some(ExitCode::FAILURE)
+            }
+        }
+    }
+}
+
 fn main() -> ExitCode {
-    // Like other Unix tools, end quietly when the reader goes away (`pin ls | head`)
+    // Like other Unix tools, end quietly when the reader goes away (`recolo ls | head`)
     // instead of panicking on "Broken pipe".
     #[cfg(unix)]
     unsafe {
         libc::signal(libc::SIGPIPE, libc::SIG_DFL);
     }
+    // Plain `recolo`: start the app (installed next to this command as `recolo-app`).
+    if std::env::args_os().len() == 1 {
+        if let Some(code) = start_app() {
+            return code;
+        }
+    }
     let cli = Cli::parse();
     match run(cli) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("pin: {e}");
+            eprintln!("recolo: {e}");
             ExitCode::FAILURE
         }
     }
@@ -210,7 +242,7 @@ fn run(cli: Cli) -> Result<(), String> {
     let s = &store;
     let json = cli.json;
     let board = || s.resolve(cli.board.as_deref()).map_err(|e| e.to_string());
-    let update = |f: &mut dyn FnMut(&mut Board) -> pinboard_core::Result<String>| -> Result<(Board, String), String> {
+    let update = |f: &mut dyn FnMut(&mut Board) -> recolo_core::Result<String>| -> Result<(Board, String), String> {
         let id = board()?;
         s.update(&id, |b| f(b)).map_err(|e| e.to_string())
     };
@@ -220,7 +252,7 @@ fn run(cli: Cli) -> Result<(), String> {
             if json {
                 println!("{}", serde_json::to_string_pretty(&list).unwrap_or_default());
             } else if list.is_empty() {
-                println!("No boards yet. `pin add note \"...\"` makes one.");
+                println!("No boards yet. `recolo add note \"...\"` makes one.");
             } else {
                 for b in list {
                     let tray = if b.inbox > 0 { format!(", {} waiting from Claude", b.inbox) } else { String::new() };
@@ -272,7 +304,7 @@ fn run(cli: Cli) -> Result<(), String> {
                 return Ok(());
             }
             println!("{} ({} pins, {} lines{})", b.name, b.pins.len(), b.edges.len(), if b.ai_share { ", shared with AI" } else { ", not shared with AI" });
-            let line = |p: &pinboard_core::Pin, indent: usize| {
+            let line = |p: &recolo_core::Pin, indent: usize| {
                 let extra = p.url.as_deref().or(p.path.as_deref()).map(|u| format!("  {u}")).unwrap_or_default();
                 let state = match (p.kind, p.folded, p.inbox) {
                     (Kind::Folder, true, _) => " [folded]",
@@ -287,7 +319,7 @@ fn run(cli: Cli) -> Result<(), String> {
                 println!("{}{:<5} {:<6} {}{state}{ai}{extra}", "  ".repeat(indent), p.id, p.kind.name(), p.label());
             };
             if tree {
-                fn walk(b: &Board, parent: Option<&str>, depth: usize, line: &dyn Fn(&pinboard_core::Pin, usize)) {
+                fn walk(b: &Board, parent: Option<&str>, depth: usize, line: &dyn Fn(&recolo_core::Pin, usize)) {
                     for p in b.pins.iter().filter(|p| p.parent.as_deref() == parent) {
                         line(p, depth);
                         if p.kind == Kind::Folder {
@@ -322,7 +354,7 @@ fn run(cli: Cli) -> Result<(), String> {
                 AddCmd::File { file, c } => {
                     let p = abs(&file)?;
                     if Path::new(&p).is_dir() {
-                        return Err(format!("{p} is a folder: use `pin add dir`"));
+                        return Err(format!("{p} is a folder: use `recolo add dir`"));
                     }
                     (NewPin { kind: Some(Kind::File), path: Some(p), ..Default::default() }, Some(c))
                 }

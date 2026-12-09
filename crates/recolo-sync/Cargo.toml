@@ -1,17 +1,17 @@
 [package]
-name = "pinboard-sync"
-description = "Syncs a Pinboard data folder with a pinboard-server"
+name = "recolo-sync"
+description = "Syncs a Recolo data folder with a recolo-server"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 
 [dependencies]
-pinboard-core = { path = "../pinboard-core" }
+recolo-core = { path = "../recolo-core" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 ureq = { version = "3", default-features = false, features = ["rustls", "json"] }
 
 [dev-dependencies]
-pinboard-server = { path = "../pinboard-server" }
+recolo-server = { path = "../recolo-server" }
 tempfile = "3"

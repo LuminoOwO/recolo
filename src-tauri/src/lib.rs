@@ -1,6 +1,6 @@
-//! The Pinboard app: the board window on top of `pinboard-core`.
+//! The Recolo app: the board window on top of `recolo-core`.
 //!
-//! On desktop it uses the same data folder as the `pin` command and the MCP
+//! On desktop it uses the same data folder as the `recolo` command and the MCP
 //! server, and watches it, so whatever they change shows up right away.
 
 #[cfg(all(target_os = "linux", feature = "chromium"))]
@@ -14,7 +14,7 @@ mod video;
 #[cfg(desktop)]
 mod watch;
 
-use pinboard_core::{Board, BoardSummary, Edge, Kind, NewPin, Pin, PinPatch, Store};
+use recolo_core::{Board, BoardSummary, Edge, Kind, NewPin, Pin, PinPatch, Store};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use tauri::{Emitter, Manager, State};
@@ -28,12 +28,12 @@ struct App {
 
 type Res<T> = Result<T, String>;
 
-fn e(err: pinboard_core::Error) -> String {
+fn e(err: recolo_core::Error) -> String {
     err.to_string()
 }
 
-// Board operations live in pinboard_core::ops (shared with pinboard-server); these are the Tauri doors to them.
-use pinboard_core::ops::{self, Change, Move, RemoveResult, Removed};
+// Board operations live in recolo_core::ops (shared with recolo-server); these are the Tauri doors to them.
+use recolo_core::ops::{self, Change, Move, RemoveResult, Removed};
 
 #[tauri::command]
 fn sync_status(app: State<App>) -> sync::Status {
@@ -230,7 +230,7 @@ fn engine() -> &'static str {
     }
 }
 
-/// Shares a board with AI assistants (the MCP server) or stops sharing it. Only the app and `pin` do this.
+/// Shares a board with AI assistants (the MCP server) or stops sharing it. Only the app and `recolo` do this.
 #[tauri::command]
 fn set_board_ai(app: State<App>, board: String, share: bool) -> Res<Change> {
     ops::set_board_ai(&app.store, &board, share).map_err(e)
@@ -250,7 +250,7 @@ struct Location {
     chosen: Option<String>,
     /// The system default.
     system: String,
-    /// `$PINBOARD_DIR` is set and wins over the choice.
+    /// `$RECOLO_DIR` is set and wins over the choice.
     env: bool,
 }
 
@@ -260,7 +260,7 @@ fn get_location(app: State<App>) -> Location {
         current: app.store.root().display().to_string(),
         chosen: Store::chosen_location().map(|p| p.display().to_string()),
         system: Store::system_root().map(|p| p.display().to_string()).unwrap_or_default(),
-        env: std::env::var_os("PINBOARD_DIR").is_some_and(|d| !d.is_empty()),
+        env: recolo_core::env_os("DIR").is_some(),
     }
 }
 
@@ -282,7 +282,7 @@ fn copy_missing(from: &Path, to: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Chooses the board folder for the app, `pin` and the MCP server (None: the system default),
+/// Chooses the board folder for the app, `recolo` and the MCP server (None: the system default),
 /// optionally copying the current boards there, then restarts the app.
 #[tauri::command]
 fn set_location(handle: tauri::AppHandle, app: State<App>, dir: Option<String>, copy: bool) -> Res<()> {
@@ -522,7 +522,7 @@ fn chromium_runtime() -> tauri_runtime_cef::Cef {
         cef = cef.command_line_arg(switch.to_string(), None::<String>);
     }
     if chromium_sandbox_unusable() {
-        eprintln!("Pinboard: starting Chromium without its own sandbox (Flatpak, or no setuid chrome-sandbox helper and this system restricts unprivileged user namespaces)");
+        eprintln!("Recolo: starting Chromium without its own sandbox (Flatpak, or no setuid chrome-sandbox helper and this system restricts unprivileged user namespaces)");
         cef = cef.sandbox(tauri_runtime_cef::SandboxPolicy::Disabled);
     }
     cef
@@ -552,6 +552,26 @@ fn chromium_sandbox_unusable() -> bool {
         || read("/proc/sys/user/max_user_namespaces") == Some(0)
 }
 
+/// The app was called Pinboard (`io.github.luminoowo.pinboard`) before: its settings, sync address +
+/// token and sync memory are copied once into the new config folder, so nothing has to be set up again.
+fn take_over_old_settings(new: &Path) {
+    let old = new.with_file_name("io.github.luminoowo.pinboard");
+    if new.exists() || !old.is_dir() {
+        return;
+    }
+    if std::fs::create_dir_all(new).is_err() {
+        return;
+    }
+    if let Ok(dir) = std::fs::read_dir(&old) {
+        for e in dir.flatten() {
+            if e.path().is_file() {
+                // fs::copy keeps the permissions (sync.json holds the token: only the user may read it).
+                let _ = std::fs::copy(e.path(), new.join(e.file_name()));
+            }
+        }
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default();
@@ -568,15 +588,16 @@ pub fn run() {
             pinned_file_response(&app.store, &app.video, &req)
         })
         .setup(|app| {
-            // Desktop: the shared data folder (the same one `pin` and the MCP server use).
+            // Desktop: the shared data folder (the same one `recolo` and the MCP server use).
             // Phones: the app's own folder.
             #[cfg(desktop)]
             let store = Store::open_default()?;
             #[cfg(mobile)]
-            let store = Store::open(app.path().app_data_dir()?.join("pinboard"))?;
+            let store = Store::open(app.path().app_data_dir()?.join("recolo"))?;
             #[cfg(desktop)]
             watch::start(app.handle().clone(), store.root().to_path_buf());
             // Settings and the video cache are per computer (not in the shared, maybe synced, data folder).
+            take_over_old_settings(&app.path().app_config_dir()?);
             let video = video::Video::new(app.path().app_config_dir()?, app.path().app_cache_dir()?.join("video"));
             video.cleanup();
             let sync = sync::Sync::start(app.handle().clone(), store.root(), &app.path().app_config_dir()?);
@@ -625,7 +646,7 @@ pub fn run() {
             sync_now,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running Pinboard");
+        .expect("error while running Recolo");
 }
 
 #[cfg(test)]

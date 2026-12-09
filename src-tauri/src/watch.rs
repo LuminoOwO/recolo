@@ -1,5 +1,5 @@
 //! Watches the data folder and tells the window when a board changes on disk
-//! (the `pin` command, Claude through MCP, a sync tool, or the app itself).
+//! (the `recolo` command, Claude through MCP, a sync tool, or the app itself).
 
 use notify::{RecursiveMode, Watcher};
 use std::collections::HashMap;
@@ -23,13 +23,13 @@ pub fn start(app: AppHandle, root: PathBuf) {
         let mut watcher = match notify::recommended_watcher(tx) {
             Ok(w) => w,
             Err(err) => {
-                eprintln!("Pinboard: can't watch {}: {err}", root.display());
+                eprintln!("Recolo: can't watch {}: {err}", root.display());
                 return;
             }
         };
         let boards = root.join("boards");
         if let Err(err) = watcher.watch(&boards, RecursiveMode::Recursive) {
-            eprintln!("Pinboard: can't watch {}: {err}", boards.display());
+            eprintln!("Recolo: can't watch {}: {err}", boards.display());
             return;
         }
         // Writes come in bursts (temp file + rename); tell the window once, a moment later.

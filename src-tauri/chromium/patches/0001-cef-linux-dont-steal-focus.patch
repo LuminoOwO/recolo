@@ -35,7 +35,7 @@ index 0000000..319d040
 +        target_os = "netbsd",
 +        target_os = "openbsd"
 +      ))]
-+      if std::env::var("PINBOARD_FOCUS_GUARD").as_deref() == Ok("0") {
++      if std::env::var("RECOLO_FOCUS_GUARD").as_deref() == Ok("0") {
 +        return 0;
 +      }
 +      #[cfg(any(

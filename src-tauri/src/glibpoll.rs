@@ -13,7 +13,7 @@
 //! [`NAP_MS`] for a file descriptor instead. Anything that does arrive (X events,
 //! D-Bus, the pump's own wake-up pipe) still wakes it at once; only the empty
 //! spinning slows down, from many thousands of rounds a second to a few hundred.
-//! `PINBOARD_POLL_THROTTLE=0` keeps GLib's own poll.
+//! `RECOLO_POLL_THROTTLE=0` keeps GLib's own poll.
 
 use std::os::raw::{c_char, c_int, c_uint, c_ulong, c_void};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -70,7 +70,7 @@ unsafe extern "C" fn throttled_poll(fds: *mut PollFd, nfds: c_uint, timeout: c_i
 /// Install the poll function on GLib's default main context (call once, on the main thread).
 #[cfg_attr(not(feature = "chromium"), allow(dead_code))]
 pub fn install() {
-    if std::env::var("PINBOARD_POLL_THROTTLE").is_ok_and(|v| v == "0") {
+    if recolo_core::env("POLL_THROTTLE").is_some_and(|v| v == "0") {
         return;
     }
     type SetPollFn = unsafe extern "C" fn(*mut c_void, unsafe extern "C" fn(*mut PollFd, c_uint, c_int) -> c_int);

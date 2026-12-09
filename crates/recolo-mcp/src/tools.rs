@@ -1,13 +1,13 @@
-use pinboard_core::{AiRule, Board, Kind, NewPin, Pin, PinPatch, Store};
+use recolo_core::{AiRule, Board, Kind, NewPin, Pin, PinPatch, Store};
 use serde_json::{json, Map, Value};
 use std::path::Path;
 
-pub const INSTRUCTIONS: &str = "The user's pinboard: boards of pins (notes, links, images, files, dirs) that can sit in \
+pub const INSTRUCTIONS: &str = "The user's Recolo boards: boards of pins (notes, links, images, files, dirs) that can sit in \
 folders and be connected with lines. Read with list_boards / get_board / search_pins before changing things. \
 Pins you add wait in the board's \"From Claude\" tray for the user to place, unless you pass x/y or a folder \
 (or place_on_board: true). Refer to pins by id (p12) or by their title. Leave the user's layout alone unless asked. \
 Only boards the user shared with AI are visible; pins marked read_only can be read but not changed, moved, removed \
-or connected, and some pins may be hidden from you entirely. The user decides this in Pinboard; don't try to work around it.";
+or connected, and some pins may be hidden from you entirely. The user decides this in Recolo; don't try to work around it.";
 
 fn s(desc: &str) -> Value {
     json!({"type": "string", "description": desc})
@@ -39,7 +39,7 @@ pub fn list() -> Vec<Value> {
     list_as(true)
 }
 
-/// The tools; without `local_files` (on a server) the `pin` tool has no `image_path`.
+/// The tools; without `local_files` (on a server) the `recolo` tool has no `image_path`.
 pub fn list_as(local_files: bool) -> Vec<Value> {
     let mut tools = list_all();
     if !local_files {
@@ -203,15 +203,15 @@ fn board_json(b: &Board) -> Value {
     })
 }
 
-// ---------- what AI may see and change (only the user sets this, in the app or with `pin`) ----------
+// ---------- what AI may see and change (only the user sets this, in the app or with `recolo`) ----------
 // A board must be shared with AI (Board::ai_share, off by default). On a shared board each pin is open,
 // read-only or hidden (AiRule, folders pass it on); hidden pins don't exist for these tools.
 
 fn not_shared(b: &Board, named: bool) -> String {
     if named {
-        format!("The board '{}' isn't shared with AI assistants. The user can share it in Pinboard (Boards panel, \"Share with AI\").", b.name)
+        format!("The board '{}' isn't shared with AI assistants. The user can share it in Recolo (Boards panel, \"Share with AI\").", b.name)
     } else {
-        "The user's default board isn't shared with AI assistants. Use list_boards for the shared ones, or ask the user to share a board in Pinboard (Boards panel, \"Share with AI\").".into()
+        "The user's default board isn't shared with AI assistants. Use list_boards for the shared ones, or ask the user to share a board in Recolo (Boards panel, \"Share with AI\").".into()
     }
 }
 
@@ -232,25 +232,25 @@ fn shared(store: &Store, r: Option<&str>) -> Result<String, String> {
 }
 
 /// A pin by id or title, as AI sees the board (hidden pins aren't found).
-fn find(b: &Board, r: &str) -> pinboard_core::Result<String> {
+fn find(b: &Board, r: &str) -> recolo_core::Result<String> {
     b.ai_view().find_id(r)
 }
 
 /// Errors unless AI may change this pin (and, for a folder, everything in it).
-fn writable(b: &Board, id: &str) -> pinboard_core::Result<()> {
+fn writable(b: &Board, id: &str) -> recolo_core::Result<()> {
     let ro = |p: &str| b.ai_rule(p) != AiRule::Open;
     if ro(id) {
         let label = b.pin(id).map(|p| p.label()).unwrap_or_default();
-        return Err(pinboard_core::Error(format!("'{label}' is read-only for AI assistants (the user protected it)")));
+        return Err(recolo_core::Error(format!("'{label}' is read-only for AI assistants (the user protected it)")));
     }
     if b.descendants(id).iter().any(|k| ro(k)) {
         let label = b.pin(id).map(|p| p.label()).unwrap_or_default();
-        return Err(pinboard_core::Error(format!("the folder '{label}' holds pins the user protected from AI changes")));
+        return Err(recolo_core::Error(format!("the folder '{label}' holds pins the user protected from AI changes")));
     }
     Ok(())
 }
 
-fn find_writable(b: &Board, r: &str) -> pinboard_core::Result<String> {
+fn find_writable(b: &Board, r: &str) -> recolo_core::Result<String> {
     let id = find(b, r)?;
     writable(b, &id)?;
     Ok(id)
@@ -263,16 +263,16 @@ pub fn call(store: &Store, name: &str, a: &Value) -> Result<Value, String> {
 /// `call`; without `local_files` (on a server) nothing is read from the disk (`image_path`).
 pub fn call_as(store: &Store, name: &str, a: &Value, local_files: bool) -> Result<Value, String> {
     if !local_files && a.get("image_path").is_some_and(|v| !v.is_null()) {
-        return Err("image_path isn't available here (this Pinboard runs on a server): pin the picture's url instead, or add it in the app".into());
+        return Err("image_path isn't available here (this Recolo runs on a server): pin the picture's url instead, or add it in the app".into());
     }
-    let e = |x: pinboard_core::Error| x.to_string();
+    let e = |x: recolo_core::Error| x.to_string();
     let board = || shared(store, arg(a, "board"));
     match name {
         "list_boards" => {
             let boards: Vec<_> = store.list().map_err(e)?.into_iter().filter(|b| b.ai_share).collect();
             let mut v = json!({"boards": boards});
             if boards.is_empty() {
-                v["note"] = json!("No boards are shared with AI assistants yet. The user can share boards in Pinboard (Boards panel, \"Share with AI\"), or you can make a new one with create_board.");
+                v["note"] = json!("No boards are shared with AI assistants yet. The user can share boards in Recolo (Boards panel, \"Share with AI\"), or you can make a new one with create_board.");
             }
             Ok(v)
         }
@@ -426,7 +426,7 @@ pub fn call_as(store: &Store, name: &str, a: &Value, local_files: bool) -> Resul
                 .map(|v| v.iter().filter_map(Value::as_str).map(String::from).collect())
                 .unwrap_or_default();
             let (b, f) = store.update(&board()?, |b| {
-                let ids = pins.iter().map(|r| find_writable(b, r)).collect::<pinboard_core::Result<Vec<_>>>()?;
+                let ids = pins.iter().map(|r| find_writable(b, r)).collect::<recolo_core::Result<Vec<_>>>()?;
                 b.make_folder(&name, &ids, Some("claude".into()))
             }).map_err(e)?;
             Ok(pin_json(&b.ai_view(), &f))
@@ -447,7 +447,7 @@ pub fn call_as(store: &Store, name: &str, a: &Value, local_files: bool) -> Resul
                 b.set_ai_share(true);
                 Ok(())
             }).map_err(e)?;
-            Ok(json!({"id": b.id, "name": b.name, "note": "Shared with AI assistants (the user can change that in Pinboard)."}))
+            Ok(json!({"id": b.id, "name": b.name, "note": "Shared with AI assistants (the user can change that in Recolo)."}))
         }
         _ => Err(format!("unknown tool '{name}'")),
     }

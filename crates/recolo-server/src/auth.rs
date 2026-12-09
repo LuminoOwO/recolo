@@ -1,4 +1,4 @@
-//! Device tokens: one per device or browser, made with `pinboard-server token add <name>`.
+//! Device tokens: one per device or browser, made with `recolo-server token add <name>`.
 //! Only a SHA-256 hash of each token is stored (`<data>/.server/tokens.json`).
 
 use serde::{Deserialize, Serialize};
@@ -73,7 +73,7 @@ impl Tokens {
 
     fn save(&self, list: &[Token]) -> Result<(), String> {
         let bytes = serde_json::to_vec_pretty(list).map_err(|e| e.to_string())?;
-        pinboard_core::write_atomic(&self.file, &bytes).map_err(|e| e.to_string())?;
+        recolo_core::write_atomic(&self.file, &bytes).map_err(|e| e.to_string())?;
         *self.seen.lock().unwrap() = changed_at(&self.file);
         #[cfg(unix)]
         {
@@ -94,7 +94,7 @@ impl Tokens {
             return Err(format!("there is already a token called '{name}' (remove it first)"));
         }
         let token = new_token().map_err(|e| format!("no random numbers: {e}"))?;
-        list.push(Token { name: name.into(), hash: hash(&token), created: pinboard_core::now_ms(), last_used: 0 });
+        list.push(Token { name: name.into(), hash: hash(&token), created: recolo_core::now_ms(), last_used: 0 });
         self.save(&list)?;
         Ok(token)
     }
@@ -123,7 +123,7 @@ impl Tokens {
         let mut list = self.list.lock().unwrap();
         let t = list.iter_mut().find(|t| t.hash == h)?;
         let name = t.name.clone();
-        let now = pinboard_core::now_ms();
+        let now = recolo_core::now_ms();
         // Saving on every request would be wasteful; once an hour is enough for "last used".
         if now.saturating_sub(t.last_used) > 3_600_000 {
             t.last_used = now;

@@ -5,7 +5,7 @@
 //! - Only the authorization code flow with PKCE (S256) is accepted.
 //! - Tokens are random; only SHA-256 hashes are stored (`<data>/.server/oauth.json`, mode 600).
 //! - What an approved AI app ("grant") may see is decided by the boards' AI sharing rules, the
-//!   same as for the local `pinboard-mcp`. `pinboard-server ai list|rm` shows and revokes grants.
+//!   same as for the local `recolo-mcp`. `recolo-server ai list|rm` shows and revokes grants.
 
 use crate::auth::{changed_at, hash, random_token, FileStamp};
 use base64::Engine;
@@ -131,7 +131,7 @@ impl OAuth {
 
     fn save(&self, s: &Saved) {
         if let Ok(bytes) = serde_json::to_vec_pretty(s) {
-            if pinboard_core::write_atomic(&self.file, &bytes).is_ok() {
+            if recolo_core::write_atomic(&self.file, &bytes).is_ok() {
                 *self.seen.lock().unwrap() = changed_at(&self.file);
                 #[cfg(unix)]
                 {
@@ -166,7 +166,7 @@ impl OAuth {
         let name: String = req["client_name"].as_str().unwrap_or("An AI app").chars().filter(|c| !c.is_control()).take(80).collect();
         let id = format!("pbc_{}", random_token(24).map_err(|e| fail(500, "server_error", &e.to_string()))?);
         let secret = if method == "none" { None } else { Some(random_token(40).map_err(|e| fail(500, "server_error", &e.to_string()))?) };
-        let now = pinboard_core::now_ms();
+        let now = recolo_core::now_ms();
         {
             let mut s = self.saved.lock().unwrap();
             if s.clients.len() >= MAX_CLIENTS {
@@ -207,7 +207,7 @@ impl OAuth {
     pub fn begin(&self, q: &HashMap<String, String>) -> Result<(String, Pending), String> {
         self.reload();
         let client_id = q.get("client_id").map(String::as_str).unwrap_or("");
-        let client = self.saved.lock().unwrap().clients.get(client_id).cloned().ok_or("This app isn't registered with this Pinboard (unknown client_id). Try connecting again.")?;
+        let client = self.saved.lock().unwrap().clients.get(client_id).cloned().ok_or("This app isn't registered with this Recolo (unknown client_id). Try connecting again.")?;
         let redirect_uri = match q.get("redirect_uri") {
             Some(r) if client.redirect_uris.contains(r) => r.clone(),
             None if client.redirect_uris.len() == 1 => client.redirect_uris[0].clone(),
@@ -276,7 +276,7 @@ impl OAuth {
     fn issue(&self, s: &mut Saved, client_id: &str, device: &str, keep_id: Option<String>, created: Option<u64>) -> Result<Value, Fail> {
         let access = format!("pba_{}", random_token(40).map_err(|e| fail(500, "server_error", &e.to_string()))?);
         let refresh = format!("pbr_{}", random_token(40).map_err(|e| fail(500, "server_error", &e.to_string()))?);
-        let now = pinboard_core::now_ms();
+        let now = recolo_core::now_ms();
         let name = s.clients.get(client_id).map(|c| c.name.clone()).unwrap_or_else(|| "An AI app".into());
         let id = match keep_id {
             Some(id) => id,
@@ -323,7 +323,7 @@ impl OAuth {
             }
             "refresh_token" => {
                 let h = hash(get("refresh_token"));
-                let now = pinboard_core::now_ms();
+                let now = recolo_core::now_ms();
                 let mut s = self.saved.lock().unwrap();
                 let i = s.grants.iter().position(|g| g.refresh_hash == h && g.client_id == client_id).ok_or_else(|| fail(400, "invalid_grant", "unknown refresh token (revoked?)"))?;
                 let g = s.grants.remove(i);
@@ -349,7 +349,7 @@ impl OAuth {
             return None;
         }
         let h = hash(token);
-        let now = pinboard_core::now_ms();
+        let now = recolo_core::now_ms();
         self.reload();
         let mut s = self.saved.lock().unwrap();
         let g = s.grants.iter().find(|g| g.access_hash == h).cloned().filter(|g| g.access_expires > now)?;

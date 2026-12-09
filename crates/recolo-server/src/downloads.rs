@@ -1,10 +1,10 @@
 //! The apps to download, from your own server: the server mirrors the files of a GitHub release
-//! (by default the `dev` pre-release of LuminoOwO/pinboard-proto) into `<data>/.server/downloads`
+//! (by default the `dev` pre-release of LuminoOwO/recolo) into `<data>/.server/downloads`
 //! and serves them at /downloads/. Devices at home then download over the LAN, independent of
 //! how fast GitHub is.
 //!
-//! Settings (environment): PINBOARD_DOWNLOADS=off to switch it off, PINBOARD_RELEASES_REPO
-//! (owner/name), PINBOARD_RELEASES_TAG (default `dev`).
+//! Settings (environment): RECOLO_DOWNLOADS=off to switch it off, RECOLO_RELEASES_REPO
+//! (owner/name), RECOLO_RELEASES_TAG (default `dev`).
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -56,14 +56,14 @@ pub fn safe_name(n: &str) -> bool {
 }
 
 impl Downloads {
-    /// None when switched off (PINBOARD_DOWNLOADS=off).
+    /// None when switched off (RECOLO_DOWNLOADS=off).
     pub fn from_env(data: &Path) -> Option<Arc<Downloads>> {
-        if std::env::var("PINBOARD_DOWNLOADS").is_ok_and(|v| ["off", "0", "false", "no"].contains(&v.trim().to_lowercase().as_str())) {
+        if recolo_core::env("DOWNLOADS").is_some_and(|v| ["off", "0", "false", "no"].contains(&v.trim().to_lowercase().as_str())) {
             return None;
         }
-        let repo = std::env::var("PINBOARD_RELEASES_REPO").ok().filter(|r| !r.trim().is_empty()).unwrap_or_else(|| "LuminoOwO/pinboard-proto".into());
-        let tag = std::env::var("PINBOARD_RELEASES_TAG").ok().filter(|r| !r.trim().is_empty()).unwrap_or_else(|| "dev".into());
-        let api = std::env::var("PINBOARD_RELEASES_API").ok().filter(|r| !r.trim().is_empty()).unwrap_or_else(|| "https://api.github.com".into());
+        let repo = recolo_core::env("RELEASES_REPO").filter(|r| !r.trim().is_empty()).unwrap_or_else(|| "LuminoOwO/recolo".into());
+        let tag = recolo_core::env("RELEASES_TAG").filter(|r| !r.trim().is_empty()).unwrap_or_else(|| "dev".into());
+        let api = recolo_core::env("RELEASES_API").filter(|r| !r.trim().is_empty()).unwrap_or_else(|| "https://api.github.com".into());
         Some(Arc::new(Downloads::new(data, &api, repo.trim(), tag.trim())))
     }
 
@@ -76,7 +76,7 @@ impl Downloads {
             .http_status_as_error(false)
             .timeout_connect(Some(Duration::from_secs(20)))
             .timeout_per_read(Some(Duration::from_secs(60)))
-            .user_agent(concat!("pinboard-server/", env!("CARGO_PKG_VERSION")))
+            .user_agent(concat!("recolo-server/", env!("CARGO_PKG_VERSION")))
             .build()
             .into();
         Downloads { dir, api: api.trim_end_matches('/').into(), repo: repo.into(), tag: tag.into(), agent, state: Mutex::new(state) }
@@ -97,7 +97,7 @@ impl Downloads {
 
     fn save(&self, m: &Mirror) {
         if let Ok(b) = serde_json::to_vec_pretty(m) {
-            let _ = pinboard_core::write_atomic(&self.dir.join("mirror.json"), &b);
+            let _ = recolo_core::write_atomic(&self.dir.join("mirror.json"), &b);
         }
     }
 
@@ -106,7 +106,7 @@ impl Downloads {
     pub fn check(&self) -> Result<usize, String> {
         let result = self.check_inner();
         let mut m = self.state.lock().unwrap();
-        m.checked = pinboard_core::now_ms();
+        m.checked = recolo_core::now_ms();
         m.error = result.as_ref().err().cloned().unwrap_or_default();
         let copy = m.clone();
         drop(m);

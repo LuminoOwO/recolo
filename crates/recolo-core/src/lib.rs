@@ -1,7 +1,7 @@
-//! Boards, pins, folders and lines: the data behind pinboard-proto.
+//! Boards, pins, folders and lines: the data behind recolo.
 //!
 //! Every board is a folder with a `board.json` and an `assets/` folder for
-//! pictures, under one data folder that the app, the `pin` command and the MCP
+//! pictures, under one data folder that the app, the `recolo` command and the MCP
 //! server all share:
 //!
 //! ```text
@@ -10,8 +10,8 @@
 //! <data>/config.json            (which board is the default)
 //! ```
 //!
-//! `<data>` is `$PINBOARD_DIR` if set, else the system's data folder +
-//! `pinboard` (Linux: `~/.local/share/pinboard`). Every change goes through
+//! `<data>` is `$RECOLO_DIR` if set, else the system's data folder +
+//! `recolo` (Linux: `~/.local/share/recolo`; an old `pinboard` folder is moved there once). Every change goes through
 //! [`Store::update`], which takes a file lock, so the app, the CLI and Claude
 //! can all write at the same time without losing each other's changes.
 
@@ -60,4 +60,15 @@ pub fn now_ms() -> u64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0)
+}
+
+/// A setting from the environment: `RECOLO_<name>`, else the old `PINBOARD_<name>` (the app was
+/// called Pinboard before; old setups keep working). Empty values count as unset.
+pub fn env(name: &str) -> Option<String> {
+    env_os(name).map(|v| v.to_string_lossy().into_owned())
+}
+
+/// Like `env`, for paths.
+pub fn env_os(name: &str) -> Option<std::ffi::OsString> {
+    std::env::var_os(format!("RECOLO_{name}")).filter(|v| !v.is_empty()).or_else(|| std::env::var_os(format!("PINBOARD_{name}")).filter(|v| !v.is_empty()))
 }

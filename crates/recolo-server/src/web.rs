@@ -6,8 +6,8 @@
 
 use crate::auth::Tokens;
 use crate::oauth::{self, OAuth, Pending};
-use pinboard_core::ops::{self, Caller};
-use pinboard_core::{Board, Store};
+use recolo_core::ops::{self, Caller};
+use recolo_core::{Board, Store};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::fs;
@@ -118,7 +118,7 @@ button.go{border-color:#3c7fb1;background:linear-gradient(#eaf6fd,#a7d9f5)}.e{co
 @media(prefers-color-scheme:dark){body{background:#4a3421}.w{background:#262b31;color:#e6edf5;border-color:#000}.s{color:#aab4bf}input{background:#1d2228;color:#e6edf5;border-color:#444}button{background:linear-gradient(#3a424c,#2a3038);color:#e6edf5;border-color:#111}button.go{background:linear-gradient(#2d5a80,#1f4060)}.e{color:#ff9a8f}}";
 
 fn page(code: u16, title: &str, body: &str) -> Reply {
-    let html = format!("<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content=\"width=device-width,initial-scale=1\"><title>{}</title><style>{PAGE_CSS}</style></head><body><div class=w><div class=t>Pinboard</div><div class=b>{body}</div></div></body></html>", esc(title));
+    let html = format!("<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content=\"width=device-width,initial-scale=1\"><title>{}</title><style>{PAGE_CSS}</style></head><body><div class=w><div class=t>Recolo</div><div class=b>{body}</div></div></body></html>", esc(title));
     reply(code, html.into_bytes(), "text/html; charset=utf-8")
         .with_header(header("X-Frame-Options", "DENY"))
         .with_header(header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"))
@@ -130,18 +130,18 @@ fn message_page(code: u16, title: &str, text: &str) -> Reply {
     page(code, title, &format!("<h1>{}</h1><p>{}</p>", esc(title), esc(text)))
 }
 
-/// "<app> wants to use your Pinboard": approve with a device token (or this browser's login).
+/// "<app> wants to use your Recolo": approve with a device token (or this browser's login).
 fn approve_page(id: &str, p: &Pending, err: Option<&str>) -> Reply {
     let host = p.redirect_uri.split("://").nth(1).and_then(|r| r.split(['/', '?']).next()).unwrap_or("");
     let body = format!(
-        "<h1>Connect {name} to your Pinboard?</h1>\
+        "<h1>Connect {name} to your Recolo?</h1>\
          <p>It will see and change the boards you share with AI (Boards panel → AI), and nothing else. Pins marked read-only or hidden stay that way.</p>\
          <p class=s>Afterwards you go back to <b>{host}</b>.</p>\
          <form method=post action=/oauth/authorize>\
          <input type=hidden name=request value=\"{id}\">\
          <label for=token>One of your device tokens</label>\
          <input id=token name=token type=password autocomplete=off placeholder=\"pb_…\" autofocus>\
-         <p class=s>Not needed if this browser is logged in to the Pinboard web page. Make one on the server: <code>pinboard-server token add \"claude\"</code></p>\
+         <p class=s>Not needed if this browser is logged in to the Recolo web page. Make one on the server: <code>recolo-server token add \"claude\"</code></p>\
          {err}\
          <div class=row><button class=go name=answer value=allow>Allow</button><button name=answer value=deny>Cancel</button></div></form>",
         name = esc(&p.client_name),
@@ -149,7 +149,7 @@ fn approve_page(id: &str, p: &Pending, err: Option<&str>) -> Reply {
         id = esc(id),
         err = err.map(|e| format!("<p class=e>{}</p>", esc(e))).unwrap_or_default(),
     );
-    page(200, "Connect to Pinboard", &body)
+    page(200, "Connect to Recolo", &body)
 }
 
 fn picture_type(name: &str) -> Option<&'static str> {
@@ -247,9 +247,9 @@ impl Server {
 
     fn mark_deleted(&self, id: &str) {
         let mut d = self.deleted.lock().unwrap();
-        d.insert(id.to_string(), pinboard_core::now_ms());
+        d.insert(id.to_string(), recolo_core::now_ms());
         if let Ok(bytes) = serde_json::to_vec_pretty(&*d) {
-            let _ = pinboard_core::write_atomic(&self.deleted_file, &bytes);
+            let _ = recolo_core::write_atomic(&self.deleted_file, &bytes);
         }
     }
 
@@ -257,7 +257,7 @@ impl Server {
         let mut d = self.deleted.lock().unwrap();
         if d.remove(id).is_some() {
             if let Ok(bytes) = serde_json::to_vec_pretty(&*d) {
-                let _ = pinboard_core::write_atomic(&self.deleted_file, &bytes);
+                let _ = recolo_core::write_atomic(&self.deleted_file, &bytes);
             }
         }
     }
@@ -272,9 +272,9 @@ impl Server {
     }
 
     /// This server's public address, as clients see it (for the OAuth documents):
-    /// $PINBOARD_PUBLIC_URL, else from the proxy's headers.
+    /// $RECOLO_PUBLIC_URL, else from the proxy's headers.
     fn base(req: &Request) -> String {
-        if let Ok(u) = std::env::var("PINBOARD_PUBLIC_URL") {
+        if let Some(u) = recolo_core::env("PUBLIC_URL") {
             if !u.trim().is_empty() {
                 return u.trim().trim_end_matches('/').to_string();
             }
@@ -304,7 +304,7 @@ impl Server {
                 "authorization_servers": [base],
                 "bearer_methods_supported": ["header"],
                 "scopes_supported": ["boards"],
-                "resource_name": "Pinboard",
+                "resource_name": "Recolo",
             })),
             (Method::Get, p) if p.starts_with("/.well-known/oauth-authorization-server") || p.starts_with("/.well-known/openid-configuration") => json_reply(200, &json!({
                 "issuer": base,
@@ -352,7 +352,7 @@ impl Server {
                 if f.get("answer").map(String::as_str) != Some("allow") {
                     return Some(redirect(&self.oauth.finish(&id, None).unwrap_or(p.redirect_uri)));
                 }
-                // The device token typed in, or this browser's login to the Pinboard web page.
+                // The device token typed in, or this browser's login to the Recolo web page.
                 let typed = f.get("token").map(|t| t.trim().to_string()).filter(|t| !t.is_empty());
                 let device = match &typed {
                     Some(t) => self.tokens.check(t).or_else(|| {
@@ -368,7 +368,7 @@ impl Server {
                     },
                     None => {
                         std::thread::sleep(Duration::from_millis(600));
-                        let why = if typed.is_some() { "That token isn't valid here." } else { "Enter one of your device tokens (or log in to the Pinboard web page in this browser first)." };
+                        let why = if typed.is_some() { "That token isn't valid here." } else { "Enter one of your device tokens (or log in to the Recolo web page in this browser first)." };
                         approve_page(&id, &p, Some(why))
                     }
                 }
@@ -402,7 +402,7 @@ impl Server {
     fn download(&self, method: &Method, path: &str) -> Reply {
         use crate::downloads::{describe, safe_name};
         let Some(d) = &self.downloads else {
-            return message_page(404, "No downloads here", "This Pinboard server doesn't offer the apps (PINBOARD_DOWNLOADS=off).");
+            return message_page(404, "No downloads here", "This Recolo server doesn't offer the apps (RECOLO_DOWNLOADS=off).");
         };
         if !matches!(method, Method::Get | Method::Head) {
             return error(405, "GET only");
@@ -427,14 +427,14 @@ impl Server {
                 String::new()
             };
             let body = format!(
-                "<h1>Get Pinboard</h1><p class=s>The latest builds of <b>{repo}</b> ({tag}{commit}), mirrored on this server, so they download fast, at home even over your own network.</p>\
+                "<h1>Get Recolo</h1><p class=s>The latest builds of <b>{repo}</b> ({tag}{commit}), mirrored on this server, so they download fast, at home even over your own network.</p>\
                  {state}<ul class=dl>{rows}</ul>\
-                 <p class=s>Android: allow installing from your browser when asked. Linux: <code>sudo dpkg -i pinboard_*_amd64.deb</code>.</p>",
+                 <p class=s>Android: allow installing from your browser when asked. Linux: <code>sudo apt install ./recolo_*_amd64.deb</code>.</p>",
                 repo = esc(&m.repo),
                 tag = esc(&m.tag),
                 commit = if m.commit.is_empty() { String::new() } else { format!(", {}", esc(&m.commit[..m.commit.len().min(7)])) },
             );
-            return page(200, "Get Pinboard", &body);
+            return page(200, "Get Recolo", &body);
         }
         if !safe_name(&name) {
             return error(404, "no such file");
@@ -460,7 +460,7 @@ impl Server {
         let who = bearer.as_deref().and_then(|t| self.oauth.check(t).map(|g| g.client_name).or_else(|| self.tokens.check(t)));
         if who.is_none() {
             let challenge = format!("Bearer resource_metadata=\"{base}/.well-known/oauth-protected-resource\", scope=\"boards\"");
-            return json_reply(401, &json!({"error": "invalid_token", "error_description": "Connect Pinboard first (OAuth), or send a device token"})).with_header(header("WWW-Authenticate", &challenge));
+            return json_reply(401, &json!({"error": "invalid_token", "error_description": "Connect Recolo first (OAuth), or send a device token"})).with_header(header("WWW-Authenticate", &challenge));
         }
         let msg = match Self::body_json(req) {
             Ok(v) => v,
@@ -469,10 +469,10 @@ impl Server {
         let before: BTreeMap<String, u64> = self.store.list().map(|l| l.into_iter().map(|b| (b.id, b.updated)).collect()).unwrap_or_default();
         let answer = match &msg {
             Value::Array(batch) => {
-                let r: Vec<Value> = batch.iter().filter_map(|m| pinboard_mcp::handle_as(&self.store, m, false)).collect();
+                let r: Vec<Value> = batch.iter().filter_map(|m| recolo_mcp::handle_as(&self.store, m, false)).collect();
                 (!r.is_empty()).then_some(Value::Array(r))
             }
-            m => pinboard_mcp::handle_as(&self.store, m, false),
+            m => recolo_mcp::handle_as(&self.store, m, false),
         };
         // Tell open apps and pages about boards the AI changed.
         let after: BTreeMap<String, u64> = self.store.list().map(|l| l.into_iter().map(|b| (b.id, b.updated)).collect()).unwrap_or_default();
@@ -530,7 +530,7 @@ impl Server {
         match (&method, &parts[1..]) {
             (Method::Get, ["ping"]) => {
                 let device = self.device(&req);
-                let _ = req.respond(json_reply(200, &json!({"app": "pinboard-server", "version": env!("CARGO_PKG_VERSION"), "login": device.is_some(), "device": device})));
+                let _ = req.respond(json_reply(200, &json!({"app": "recolo-server", "version": env!("CARGO_PKG_VERSION"), "login": device.is_some(), "device": device})));
                 return;
             }
             (Method::Post, ["login"]) => {
@@ -549,7 +549,7 @@ impl Server {
                             None => {
                                 // Slow down guessing.
                                 std::thread::sleep(Duration::from_millis(600));
-                                error(401, "That token isn't valid. Make one on the server: pinboard-server token add <name>")
+                                error(401, "That token isn't valid. Make one on the server: recolo-server token add <name>")
                             }
                         }
                     }
@@ -565,7 +565,7 @@ impl Server {
             _ => {}
         }
         let Some(device) = self.device(&req) else {
-            let _ = req.respond(error(401, "Log in first (a device token: pinboard-server token add <name>)"));
+            let _ = req.respond(error(401, "Log in first (a device token: recolo-server token add <name>)"));
             return;
         };
         if let (Method::Get, ["changes"]) = (&method, &parts[1..]) {
@@ -583,7 +583,7 @@ impl Server {
     }
 
     fn api(&self, req: &mut Request, method: &Method, parts: &[&str], device: &str) -> Result<Reply, Reply> {
-        let core = |e: pinboard_core::Error| {
+        let core = |e: recolo_core::Error| {
             let msg = e.to_string();
             error(if msg.starts_with("no board") { 404 } else { 400 }, &msg)
         };
@@ -654,17 +654,17 @@ impl Server {
                 let bytes = Self::body(req)?;
                 // Names carry a content fingerprint: a picture that doesn't match it arrived
                 // incomplete (a cut-off upload) and is refused, so the device sends it again.
-                let fp = pinboard_core::name_fingerprint(file);
-                if fp.is_some_and(|f| f != pinboard_core::fingerprint(&bytes)) {
+                let fp = recolo_core::name_fingerprint(file);
+                if fp.is_some_and(|f| f != recolo_core::fingerprint(&bytes)) {
                     return Err(error(400, "the picture arrived incomplete (it doesn't match its name); send it again"));
                 }
                 let dir = self.store.assets_dir(id);
                 fs::create_dir_all(&dir).map_err(|e| error(500, &e.to_string()))?;
                 let target = dir.join(file);
                 // An existing file with that name is the same picture, unless it's a broken copy.
-                let good = fs::read(&target).ok().is_some_and(|old| fp.is_none_or(|f| f == pinboard_core::fingerprint(&old)));
+                let good = fs::read(&target).ok().is_some_and(|old| fp.is_none_or(|f| f == recolo_core::fingerprint(&old)));
                 if !good {
-                    pinboard_core::write_atomic(&target, &bytes).map_err(core)?;
+                    recolo_core::write_atomic(&target, &bytes).map_err(core)?;
                     // Devices waiting for this picture fetch it now.
                     self.changed(id);
                 }
@@ -700,7 +700,7 @@ impl Server {
     /// The web page: files from the built frontend; unknown paths get index.html.
     fn static_file(&self, path: &str) -> Reply {
         let Some(root) = &self.web else {
-            return reply(200, b"pinboard-server is running. (No web page here: start it with --web <folder with the built frontend>.)".to_vec(), "text/plain; charset=utf-8");
+            return reply(200, b"recolo-server is running. (No web page here: start it with --web <folder with the built frontend>.)".to_vec(), "text/plain; charset=utf-8");
         };
         let rel = percent_decode(path.trim_start_matches('/'));
         if rel.split(['/', '\\']).any(|p| p == "..") {
@@ -723,7 +723,7 @@ impl Server {
 /// Runs the server until the process ends.
 pub fn serve(server: Arc<Server>, listen: &str) -> Result<(), String> {
     let http = tiny_http::Server::http(listen).map_err(|e| format!("can't listen on {listen}: {e}"))?;
-    eprintln!("pinboard-server {} on http://{listen} (boards in {})", env!("CARGO_PKG_VERSION"), server.store.root().display());
+    eprintln!("recolo-server {} on http://{listen} (boards in {})", env!("CARGO_PKG_VERSION"), server.store.root().display());
     for req in http.incoming_requests() {
         let s = server.clone();
         std::thread::spawn(move || s.handle(req));

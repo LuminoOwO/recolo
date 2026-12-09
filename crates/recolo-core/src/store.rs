@@ -58,10 +58,10 @@ pub fn slug(name: &str) -> String {
 }
 
 impl Store {
-    /// `$PINBOARD_DIR`, else the folder chosen in the app (`location_file`), else
-    /// `<system data folder>/pinboard`. The app, `pin` and the MCP server all use this.
+    /// `$RECOLO_DIR`, else the folder chosen in the app (`location_file`), else
+    /// `<system data folder>/recolo`. The app, `recolo` and the MCP server all use this.
     pub fn default_root() -> Result<PathBuf> {
-        if let Some(d) = std::env::var_os("PINBOARD_DIR").filter(|d| !d.is_empty()) {
+        if let Some(d) = crate::env_os("DIR") {
             return Ok(PathBuf::from(d));
         }
         if let Some(d) = Store::chosen_location() {
@@ -70,26 +70,33 @@ impl Store {
         Store::system_root()
     }
 
-    /// `<system data folder>/pinboard`, where boards live unless another folder was chosen.
+    /// `<system data folder>/recolo`, where boards live unless another folder was chosen. The app
+    /// was called Pinboard before: an old `<data folder>/pinboard` is moved here the first time.
     pub fn system_root() -> Result<PathBuf> {
-        dirs::data_dir()
-            .map(|d| d.join("pinboard"))
-            .ok_or_else(|| Error("no data folder on this system; set PINBOARD_DIR".into()))
+        let data = dirs::data_dir().ok_or_else(|| Error("no data folder on this system; set RECOLO_DIR".into()))?;
+        let new = data.join("recolo");
+        let old = data.join("pinboard");
+        if !new.exists() && old.join("boards").is_dir() && fs::rename(&old, &new).is_err() {
+            // Couldn't move it (e.g. another disk): keep using the old folder.
+            return Ok(old);
+        }
+        Ok(new)
     }
 
-    /// `<config folder>/pinboard/location`: one line, the board folder chosen in the app.
+    /// `<config folder>/recolo/location`: one line, the board folder chosen in the app.
     pub fn location_file() -> Option<PathBuf> {
-        dirs::config_dir().map(|d| d.join("pinboard").join("location"))
+        dirs::config_dir().map(|d| d.join("recolo").join("location"))
     }
 
-    /// The board folder chosen in the app, if any.
+    /// The board folder chosen in the app, if any (also from the old Pinboard config folder).
     pub fn chosen_location() -> Option<PathBuf> {
-        let text = fs::read_to_string(Store::location_file()?).ok()?;
+        let old = dirs::config_dir().map(|d| d.join("pinboard").join("location"));
+        let text = Store::location_file().and_then(|f| fs::read_to_string(f).ok()).or_else(|| old.and_then(|f| fs::read_to_string(f).ok()))?;
         let line = text.lines().next()?.trim();
         (!line.is_empty()).then(|| PathBuf::from(line))
     }
 
-    /// Chooses the board folder for the app, `pin` and the MCP server (`None`: back to the system default).
+    /// Chooses the board folder for the app, `recolo` and the MCP server (`None`: back to the system default).
     pub fn set_location(dir: Option<&Path>) -> Result<()> {
         let file = Store::location_file().ok_or_else(|| Error("no config folder on this system".into()))?;
         match dir {
@@ -100,11 +107,16 @@ impl Store {
                 fs::create_dir_all(d)?;
                 write_atomic(&file, format!("{}\n", d.display()).as_bytes())
             }
-            None => match fs::remove_file(&file) {
+            None => {
+                if let Some(old) = dirs::config_dir().map(|d| d.join("pinboard").join("location")) {
+                    let _ = fs::remove_file(old);
+                }
+                match fs::remove_file(&file) {
                 Ok(()) => Ok(()),
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
                 Err(e) => Err(e.into()),
-            },
+                }
+            }
         }
     }
 
@@ -698,6 +710,27 @@ mod tests {
         c.move_pin(&f.id, f.x + 500.0, f.y).unwrap();
         d.merge(&c);
         assert_eq!(d.pin(&kid).unwrap().x, kx + 500.0, "the folder's pins moved along");
+    }
+
+    #[test]
+    fn boards_of_the_old_pinboard_folder_move_to_recolo() {
+        // The only test that touches the system folders: point them at a temporary place.
+        let d = tempfile::tempdir().unwrap();
+        std::env::set_var("XDG_DATA_HOME", d.path().join("data"));
+        std::env::set_var("XDG_CONFIG_HOME", d.path().join("config"));
+        let old = d.path().join("data/pinboard/boards/ideas");
+        fs::create_dir_all(&old).unwrap();
+        fs::write(old.join("board.json"), "{}").unwrap();
+        let root = Store::system_root().unwrap();
+        assert_eq!(root, d.path().join("data/recolo"));
+        assert!(root.join("boards/ideas/board.json").exists(), "moved, with the boards");
+        assert!(!d.path().join("data/pinboard").exists());
+        // A folder chosen in the old app still counts; choosing the default again forgets it.
+        fs::create_dir_all(d.path().join("config/pinboard")).unwrap();
+        fs::write(d.path().join("config/pinboard/location"), "/somewhere/else\n").unwrap();
+        assert_eq!(Store::chosen_location(), Some(PathBuf::from("/somewhere/else")));
+        Store::set_location(None).unwrap();
+        assert_eq!(Store::chosen_location(), None);
     }
 
     #[test]

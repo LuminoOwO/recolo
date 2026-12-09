@@ -1,4 +1,4 @@
-# Developing Pinboard
+# Developing Recolo
 
 How the code is put together, how to build and test it, and why some things are the way they are.
 
@@ -13,7 +13,7 @@ How the code is put together, how to build and test it, and why some things are 
 - **No WebGL or canvas board.** The board is plain DOM plus one SVG layer for strings, moved with a
   CSS transform. Only the cork texture is painted once into a canvas and used as a background.
 - **No frontend framework** (TypeScript + Vite + 7.css).
-- **Plain files as storage**, shared by the app, the `pin` command, the MCP server and the sync
+- **Plain files as storage**, shared by the app, the `recolo` command, the MCP server and the sync
   server, with a file lock per board. Easy to back up, sync or keep in git.
 - **AI pins land in a "From Claude" tray** (`inbox: true`) unless the AI gives a position or a
   folder, so it never rearranges your board.
@@ -21,12 +21,12 @@ How the code is put together, how to build and test it, and why some things are 
 ## Layout
 
 ```
-crates/pinboard-core    model.rs (Board, Pin, Edge, merge, AI rules), store.rs (data folder, locks,
+crates/recolo-core    model.rs (Board, Pin, Edge, merge, AI rules), store.rs (data folder, locks,
                         assets, search, sync_in), ops.rs (the board operations, run by name with dispatch)
-crates/pin-cli          the `pin` command
-crates/pinboard-mcp     MCP tools (tools.rs, applies the AI sharing rules) + the `pinboard-mcp` stdio server
-crates/pinboard-server  `pinboard-server`: sync API, device tokens, serves the web page
-crates/pinboard-sync    syncing a data folder with the server (used by the app)
+crates/recolo-cli          the `recolo` command
+crates/recolo-mcp     MCP tools (tools.rs, applies the AI sharing rules) + the `recolo-mcp` stdio server
+crates/recolo-server  `recolo-server`: sync API, device tokens, serves the web page
+crates/recolo-sync    syncing a data folder with the server (used by the app)
 src-tauri/              the app: lib.rs (commands, pinasset:// and pinfile:// schemes), watch.rs (folder
                         watcher), video.rs (optional ffmpeg conversion)
   chromium/             Cargo.lock for the Chromium build + patches for Tauri's CEF runtime and winit-gtk4
@@ -41,9 +41,9 @@ packaging/server/       Containerfile + smoke-test.sh
 ## Data
 
 `<data>/boards/<id>/board.json` + `<data>/boards/<id>/assets/<pictures>`, `<data>/config.json`
-(default board), deleted boards in `<data>/trash/`. `<data>` is `$PINBOARD_DIR`, else the folder
-chosen in Settings (`~/.config/pinboard/location`), else `~/.local/share/pinboard` on Linux and
-`%APPDATA%\pinboard` on Windows.
+(default board), deleted boards in `<data>/trash/`. `<data>` is `$RECOLO_DIR`, else the folder
+chosen in Settings (`~/.config/recolo/location`), else `~/.local/share/recolo` on Linux and
+`%APPDATA%\recolo` on Windows.
 
 - **Board:** `format, id, name, rev (+1 per save), created, updated, meta_updated, ai_share, pins[],
   edges[], deleted{id → ms}, next`.
@@ -59,28 +59,28 @@ chosen in Settings (`~/.config/pinboard/location`), else `~/.local/share/pinboar
   ties are settled by content so every device picks the same; removals are kept as tombstones in
   `deleted`. Merging is order-independent and idempotent. Device clocks decide "newer".
 - **AI access:** `ai_share` per board (off by default) and `ai` per pin; folders pass their rule on
-  and the strictest wins (`Board::ai_rule`, `Board::ai_view`). Only the app and `pin` can change them.
+  and the strictest wins (`Board::ai_rule`, `Board::ai_view`). Only the app and `recolo` can change them.
 
 ## The app
 
-- Tauri commands live in `src-tauri/src/lib.rs` and mostly call `pinboard_core::ops`; each returns
+- Tauri commands live in `src-tauri/src/lib.rs` and mostly call `recolo_core::ops`; each returns
   the whole board after the change.
 - Pictures are served through `pinasset://`, pinned media files through `pinfile://` (with HTTP
   Range for seeking).
-- The desktop app watches the data folder and redraws when `rev` changes, so changes from `pin`
+- The desktop app watches the data folder and redraws when `rev` changes, so changes from `recolo`
   and the MCP server show up live.
 - Undo/redo: the app diffs the board before and after each change and sends the old or new
   versions of just those pins and lines back with `put_back`. Changes from other tools in between
   survive. History is per board, in memory, 100 steps.
-- `api.ts` picks a backend: Tauri in the app, `pinboard-server` when the page is served by it
+- `api.ts` picks a backend: Tauri in the app, `recolo-server` when the page is served by it
   (`/api/ping`), otherwise `mock.ts` with sample data (`npm run dev`).
 
 ## The server
 
-`crates/pinboard-server` (tiny_http, a thread per request; guide in [server.md](server.md)):
+`crates/recolo-server` (tiny_http, a thread per request; guide in [server.md](server.md)):
 
 - `GET /api/ping`, `POST /api/login` / `logout` (cookie), otherwise `Authorization: Bearer <token>`.
-  Tokens are made with `pinboard-server token add <name>`; only SHA-256 hashes are stored in
+  Tokens are made with `recolo-server token add <name>`; only SHA-256 hashes are stored in
   `<data>/.server/tokens.json`.
 - `GET /api/boards`, `GET /api/boards/:id`, `GET /api/boards/:id/assets` (picture names), `POST /api/boards/:id/sync` (send your copy, get the
   merged one back), `DELETE /api/boards/:id` (deleted boards answer 410 to old copies),
@@ -94,14 +94,14 @@ chosen in Settings (`~/.config/pinboard/location`), else `~/.local/share/pinboar
   `/.well-known/oauth-authorization-server`, `POST /oauth/register` (dynamic client
   registration), `GET`/`POST /oauth/authorize` (the approval page: a device token or the web
   page's login; the form carries a one-time request id), `POST /oauth/token` (code + PKCE S256,
-  refresh tokens rotate), and `POST /mcp`: JSON-RPC handled by `pinboard_mcp::handle_as` with
+  refresh tokens rotate), and `POST /mcp`: JSON-RPC handled by `recolo_mcp::handle_as` with
   `local_files: false` (no `image_path`). Access (`pba_…`) and refresh (`pbr_…`) tokens are
   stored as hashes in `<data>/.server/oauth.json`; `/mcp` also takes a device token. Token and
   grant files are re-read when they change on disk, so the CLI's `token rm` / `ai rm` act at once.
 
 ## Sync (the apps)
 
-`crates/pinboard-sync` (blocking HTTP with `ureq` + rustls, so it works the same on Linux, Windows
+`crates/recolo-sync` (blocking HTTP with `ureq` + rustls, so it works the same on Linux, Windows
 and Android) runs one round with `sync_all(store, remote, state)`:
 
 - Each local board whose `rev` or the server's `updated` changed since the last round is sent to
@@ -115,7 +115,7 @@ and Android) runs one round with `sync_all(store, remote, state)`:
   how "deleted here" is told apart from "new on the server".
 
 In the app, `src-tauri/src/sync.rs` runs rounds on a worker thread: at start, when the board files
-change (checked every 3 s by size + time, which works on Android and for `pin` / AI changes), when
+change (checked every 3 s by size + time, which works on Android and for `recolo` / AI changes), when
 `/api/changes` reports something, every 5 minutes, and with growing pauses while offline. Address
 and token live in `sync.json` in the app's config folder (mode 600), state in `sync-state.json`.
 Status goes to the window as `sync-status` events (Settings → Sync, the dot on ⚙).
@@ -146,12 +146,12 @@ npm install
   `npx tauri android init` and `npx tauri android dev`.
 
 Use a throwaway data folder while testing, so your real boards stay untouched:
-`PINBOARD_DIR=/tmp/pb-test npm run chromium`.
+`RECOLO_DIR=/tmp/pb-test npm run chromium`.
 
 ## Checks
 
 ```sh
-cargo test --workspace                              # core, pin, MCP server, sync server, sync client
+cargo test --workspace                              # core, CLI, MCP server, sync server, sync client
 cargo test --manifest-path src-tauri/Cargo.toml     # the app
 cargo clippy --workspace
 npm run build

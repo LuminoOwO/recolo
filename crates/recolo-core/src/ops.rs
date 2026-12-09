@@ -1,5 +1,5 @@
 //! The board operations the app offers, shared by the desktop app (Tauri commands) and
-//! `pinboard-server` (its web page and sync API): the same code, so they behave the same.
+//! `recolo-server` (its web page and sync API): the same code, so they behave the same.
 //! `dispatch` runs one by name with JSON arguments (camelCase keys, as the frontend sends them).
 
 use crate::{err, model::*, store::Store, Error, Result};

@@ -1,6 +1,6 @@
 [package]
-name = "pinboard-core"
-description = "Boards, pins, folders and lines: the data behind pinboard-proto"
+name = "recolo-core"
+description = "Boards, pins, folders and lines: the data behind recolo"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

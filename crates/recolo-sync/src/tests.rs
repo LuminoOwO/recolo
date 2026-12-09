@@ -1,6 +1,6 @@
 use super::*;
-use pinboard_core::{Kind, NewPin};
-use pinboard_server::web;
+use recolo_core::{Kind, NewPin};
+use recolo_server::web;
 use std::sync::Arc;
 
 struct Device {
@@ -159,7 +159,7 @@ fn wrong_token_and_addresses() {
     let mut dev = Device::new();
     assert!(sync_all(&dev.store, &bad, &mut dev.state).unwrap_err().contains("token"));
     assert!(Remote::new(&url, " ").is_err());
-    assert_eq!(normalize_url("pinboard.example.com/").unwrap(), "https://pinboard.example.com");
+    assert_eq!(normalize_url("recolo.example.com/").unwrap(), "https://recolo.example.com");
     assert_eq!(normalize_url("http://192.168.1.5:8790").unwrap(), "http://192.168.1.5:8790");
     assert!(normalize_url("ftp://x").is_err() && normalize_url("").is_err());
     let off = Remote::new("http://127.0.0.1:9", &token).unwrap();

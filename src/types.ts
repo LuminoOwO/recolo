@@ -1,4 +1,4 @@
-// Mirrors crates/pinboard-core (board.json).
+// Mirrors crates/recolo-core (board.json).
 
 export type Kind = "note" | "link" | "image" | "file" | "dir" | "folder";
 
@@ -100,7 +100,7 @@ export interface Removed {
 
 export const COLORS = ["red", "blue", "green", "yellow", "purple", "grey"] as const;
 
-// Same numbers as pinboard-core.
+// Same numbers as recolo-core.
 export const FOLDED_W = 200;
 export const FOLDED_H = 120;
 export const FOLDER_H = 320;

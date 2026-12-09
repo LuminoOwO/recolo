@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build Pinboard on Linux.
+# Build Recolo on Linux.
 #
 #   scripts/build-linux.sh                 .deb on Debian/Ubuntu/Mint, .rpm on Fedora & co, else the tarball
 #   scripts/build-linux.sh all             deb, rpm and tarball
@@ -12,7 +12,7 @@
 # 1 GB, kept in ~/.cache/tauri-cef) and, once, builds Tauri's command line tool
 # from the branch with Chromium support into .tools/ (a few minutes).
 #
-# Every package also holds the `pin` command and `pinboard-mcp` (for Claude).
+# Every package also holds the `recolo` command and `recolo-mcp` (for Claude).
 # Finished files land in release/ with SHA256SUMS. Nothing is installed for you.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -92,8 +92,8 @@ esac
 
 # ---------- build ----------
 if [ -f package-lock.json ]; then npm ci; else npm install; fi
-echo "→ The pin command and the MCP server"
-cargo build --release --locked -p pin-cli -p pinboard-mcp
+echo "→ The recolo command and the MCP server"
+cargo build --release --locked -p recolo-cli -p recolo-mcp
 
 if [ "$ENGINE" = chromium ]; then
   echo "→ Web engine: Chromium (pass --webkit for the WebKitGTK build)"
@@ -131,14 +131,14 @@ else
   "${TAURI[@]}" --no-bundle
 fi
 
-BIN="src-tauri/target/release/pinboard"
+BIN="src-tauri/target/release/recolo-app"
 BUNDLE_DIR="src-tauri/target/release/bundle"
 OUT="release"
 mkdir -p "$OUT"
 pick() { local f; f=$(ls -t $1 2>/dev/null | head -n 1 || true); [ -n "$f" ] || { echo "✗ Not found: $1" >&2; exit 1; }; printf '%s' "$f"; }
 
 make_tarball() {
-  local name="pinboard-${VERSION}-linux-${ARCH}" stage dir
+  local name="recolo-${VERSION}-linux-${ARCH}" stage dir
   stage=$(mktemp -d); dir="$stage/$name"
   mkdir -p "$dir/icons" "$dir/bin"
   if [ "$ENGINE" = chromium ]; then
@@ -147,17 +147,17 @@ make_tarball() {
     unpack=$(mktemp -d)
     (cd "$unpack" && ar x "$ROOT/$deb" && tar -xf data.tar.*)
     appdir=$(find "$unpack/usr" -name libcef.so -printf '%h\n' | head -n 1)
-    [ -n "$appdir" ] && [ -x "$appdir/pinboard" ] || { echo "✗ Chromium files not found in $deb" >&2; exit 1; }
+    [ -n "$appdir" ] && [ -x "$appdir/recolo-app" ] || { echo "✗ Chromium files not found in $deb" >&2; exit 1; }
     mkdir -p "$dir/app"
     cp -a "$appdir/." "$dir/app/"
     rm -rf "$unpack"
-    ln -s app/pinboard "$dir/pinboard"
+    ln -s app/recolo-app "$dir/recolo-app"
   else
-    install -m755 "$BIN" "$dir/pinboard"
+    install -m755 "$BIN" "$dir/recolo-app"
   fi
-  install -m755 target/release/pin target/release/pinboard-mcp "$dir/bin/"
+  install -m755 target/release/recolo target/release/recolo-mcp "$dir/bin/"
   install -m755 packaging/linux/install.sh "$dir/install.sh"
-  install -m644 packaging/linux/pinboard.desktop "$dir/pinboard.desktop"
+  install -m644 packaging/linux/recolo.desktop "$dir/recolo.desktop"
   for s in 32 128; do install -m644 "src-tauri/icons/${s}x${s}.png" "$dir/icons/${s}x${s}.png"; done
   install -m644 src-tauri/icons/128x128@2x.png "$dir/icons/256x256.png"
   install -m644 src-tauri/icons/icon.png "$dir/icons/512x512.png"
@@ -168,18 +168,18 @@ make_tarball() {
 made=()
 for f in "${formats[@]}"; do
   case "$f" in
-    deb) dest="pinboard_${VERSION}_${DEB_ARCH}.deb"; cp "$(pick "$BUNDLE_DIR/deb/*_${VERSION}_*.deb")" "$OUT/$dest"; made+=("$dest") ;;
-    rpm) dest="pinboard-${VERSION}-1.${RPM_ARCH}.rpm"; cp "$(pick "$BUNDLE_DIR/rpm/*-${VERSION}-*.rpm")" "$OUT/$dest"; made+=("$dest") ;;
-    tarball) make_tarball; made+=("pinboard-${VERSION}-linux-${ARCH}.tar.gz") ;;
+    deb) dest="recolo_${VERSION}_${DEB_ARCH}.deb"; cp "$(pick "$BUNDLE_DIR/deb/*_${VERSION}_*.deb")" "$OUT/$dest"; made+=("$dest") ;;
+    rpm) dest="recolo-${VERSION}-1.${RPM_ARCH}.rpm"; cp "$(pick "$BUNDLE_DIR/rpm/*-${VERSION}-*.rpm")" "$OUT/$dest"; made+=("$dest") ;;
+    tarball) make_tarball; made+=("recolo-${VERSION}-linux-${ARCH}.tar.gz") ;;
     none) ;;
   esac
 done
 
 echo
-if [ ${#made[@]} -eq 0 ]; then echo "✓ Built: $BIN (+ target/release/pin, target/release/pinboard-mcp)"; exit 0; fi
-(cd "$OUT" && sha256sum pinboard[-_]"${VERSION}"[-_]* > SHA256SUMS)
+if [ ${#made[@]} -eq 0 ]; then echo "✓ Built: $BIN (+ target/release/recolo, target/release/recolo-mcp)"; exit 0; fi
+(cd "$OUT" && sha256sum recolo[-_]"${VERSION}"[-_]* > SHA256SUMS)
 echo "✓ Packages in $ROOT/$OUT:"
 for m in "${made[@]}"; do echo "    $m"; done
 echo
-echo "Install:  sudo apt install ./release/pinboard_${VERSION}_${DEB_ARCH}.deb"
-echo "      or  tar xzf pinboard-${VERSION}-linux-${ARCH}.tar.gz && ./pinboard-${VERSION}-linux-${ARCH}/install.sh"
+echo "Install:  sudo apt install ./release/recolo_${VERSION}_${DEB_ARCH}.deb"
+echo "      or  tar xzf recolo-${VERSION}-linux-${ARCH}.tar.gz && ./recolo-${VERSION}-linux-${ARCH}/install.sh"

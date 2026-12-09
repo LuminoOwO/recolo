@@ -16,7 +16,7 @@ for a in "$@"; do
 done
 [ "$build" = 1 ] && scripts/build-linux.sh none
 
-bin=src-tauri/target/release/pinboard
+bin=src-tauri/target/release/recolo-app
 [ -x "$bin" ] || { echo "No build at $bin yet: run without --no-build" >&2; exit 1; }
 cef=$(find "${XDG_CACHE_HOME:-$HOME/.cache}/tauri-cef" -name libcef.so -printf '%T@ %h\n' 2>/dev/null | sort -nr | head -n 1 | cut -d' ' -f2-)
 [ -n "$cef" ] || { echo "libcef.so not found in ~/.cache/tauri-cef: build first" >&2; exit 1; }

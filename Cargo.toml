@@ -1,16 +1,16 @@
-# The core library, the `pin` command line tool, the MCP server for Claude and pinboard-server (sync).
+# The core library, the `recolo` command line tool, the MCP server for Claude and recolo-server (sync).
 # The desktop / Android app lives in src-tauri/ (its own Cargo project, because
 # scripts/chromium.py rewrites its Cargo.toml for the Linux Chromium build).
 [workspace]
 resolver = "2"
-members = ["crates/pinboard-core", "crates/pin-cli", "crates/pinboard-mcp", "crates/pinboard-server", "crates/pinboard-sync"]
+members = ["crates/recolo-core", "crates/recolo-cli", "crates/recolo-mcp", "crates/recolo-server", "crates/recolo-sync"]
 exclude = ["src-tauri", ".tools"]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
-repository = "https://github.com/LuminoOwO/pinboard-proto"
+repository = "https://github.com/LuminoOwO/recolo"
 
 [profile.release]
 strip = true

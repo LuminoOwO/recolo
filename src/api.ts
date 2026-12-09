@@ -1,4 +1,4 @@
-// Talks to the Rust side (src-tauri/src/lib.rs). As the web page of pinboard-server it talks to
+// Talks to the Rust side (src-tauri/src/lib.rs). As the web page of recolo-server it talks to
 // the server's API instead; in a plain browser (`npm run dev` for layout work) to an in-memory board.
 
 import type { AiRule, Board, BoardSummary, Change, Edge, NewPin, Pin, PinPatch, Removed } from "./types";
@@ -24,7 +24,7 @@ export interface CacheInfo {
   bytes: number;
 }
 
-/** Syncing with a pinboard-server (Settings → Sync), as the app reports it. */
+/** Syncing with a recolo-server (Settings → Sync), as the app reports it. */
 export interface SyncStatus {
   state: "off" | "syncing" | "ok" | "offline" | "error";
   server: string;
@@ -36,7 +36,7 @@ export interface SyncStatus {
 
 export const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
-/** Running as the web page of pinboard-server (found out by init()), and whether we're logged in. */
+/** Running as the web page of recolo-server (found out by init()), and whether we're logged in. */
 export let onServer = false;
 export let serverLogin = false;
 export let serverDevice = "";
@@ -101,7 +101,7 @@ async function serverCall(cmd: string, args: Record<string, unknown>): Promise<u
   return r.json();
 }
 
-/** Logs in to pinboard-server with a device token (sets a cookie). */
+/** Logs in to recolo-server with a device token (sets a cookie). */
 export async function serverLoginWith(token: string): Promise<void> {
   const r = await fetch("/api/login", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token }) });
   const v = await r.json().catch(() => ({}));
@@ -223,11 +223,11 @@ function mockAssetUrl(file: string): string {
 
 export async function init(): Promise<void> {
   if (!inTauri) {
-    // Served by pinboard-server? (Its /api/ping says so; the dev server has no such route.)
+    // Served by recolo-server? (Its /api/ping says so; the dev server has no such route.)
     try {
       const r = await fetch("/api/ping", { cache: "no-store", credentials: "same-origin", signal: AbortSignal.timeout(3000) });
       const v = r.ok ? await r.json() : null;
-      if (v?.app === "pinboard-server") {
+      if (v?.app === "recolo-server" || v?.app === "pinboard-server") {
         onServer = true;
         serverLogin = !!v.login;
         serverDevice = v.device ?? "";

@@ -16,23 +16,27 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build the image
-        run: docker build -t pinboard-server -f packaging/server/Containerfile .
+        run: docker build -t recolo-server -f packaging/server/Containerfile .
       - name: Start it and run the smoke test
         run: |
-          docker run -d --name pinboard -p 8787:8787 -v pinboard-data:/data pinboard-server
+          docker run -d --name recolo -p 8787:8787 -v recolo-data:/data recolo-server
           for i in $(seq 1 30); do curl -sf http://127.0.0.1:8787/api/ping >/dev/null && break; sleep 1; done
-          token=$(docker exec pinboard pinboard-server token add ci | grep -o 'pb_[A-Za-z0-9]*')
+          token=$(docker exec recolo recolo-server token add ci | grep -o 'pb_[A-Za-z0-9]*')
           packaging/server/smoke-test.sh http://127.0.0.1:8787 "$token"
-          docker exec pinboard pin boards
+          docker exec recolo recolo boards
       - name: Logs
         if: failure()
-        run: docker logs pinboard || true
+        run: docker logs recolo || true
       - name: Publish to ghcr.io (main only)
         if: github.ref == 'refs/heads/main'
         run: |
           echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-          img=ghcr.io/$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')/pinboard-server
-          docker tag pinboard-server "$img:latest"
-          docker tag pinboard-server "$img:${GITHUB_SHA::12}"
+          img=ghcr.io/$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')/recolo-server
+          docker tag recolo-server "$img:latest"
+          docker tag recolo-server "$img:${GITHUB_SHA::12}"
           docker push "$img:latest"
           docker push "$img:${GITHUB_SHA::12}"
+          # Also under the old name for a while, so servers still pulling pinboard-server keep updating.
+          old=ghcr.io/$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')/pinboard-server
+          docker tag recolo-server "$old:latest"
+          docker push "$old:latest"

@@ -1,8 +1,8 @@
-# pinboard-server in a container (Podman or Docker). Build from the repository root:
-#   podman build -t pinboard-server -f packaging/server/Containerfile .
+# recolo-server in a container (Podman or Docker). Build from the repository root:
+#   podman build -t recolo-server -f packaging/server/Containerfile .
 # Run (boards in a named volume, port 8787):
-#   podman run -d --name pinboard -p 8787:8787 -v pinboard-data:/data pinboard-server
-#   podman exec pinboard pinboard-server token add "laptop"
+#   podman run -d --name recolo -p 8787:8787 -v recolo-data:/data recolo-server
+#   podman exec recolo recolo-server token add "laptop"
 # See docs/server.md.
 
 # 1. The web page (the same frontend as the desktop app)
@@ -14,22 +14,25 @@ COPY index.html tsconfig.json vite.config.ts ./
 COPY src ./src
 RUN npm run build
 
-# 2. pinboard-server (and the `pin` command, handy on the server)
+# 2. recolo-server (and the `recolo` command, handy on the server)
 FROM docker.io/library/rust:1-bookworm AS server
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
-RUN cargo build --release --locked -p pinboard-server -p pin-cli
+RUN cargo build --release --locked -p recolo-server -p recolo-cli
 
 # 3. The image: just the programs and the web page
 FROM docker.io/library/debian:bookworm-slim
-RUN useradd --system --uid 10001 --home-dir /data --shell /usr/sbin/nologin pinboard \
- && mkdir -p /data && chown pinboard /data
-COPY --from=server /src/target/release/pinboard-server /src/target/release/pin /usr/local/bin/
+RUN useradd --system --uid 10001 --home-dir /data --shell /usr/sbin/nologin recolo \
+ && mkdir -p /data && chown recolo /data
+COPY --from=server /src/target/release/recolo-server /src/target/release/recolo /usr/local/bin/
+# The old names (the app was called Pinboard): existing setups call `pinboard-server` (Quadlet health
+# checks, scripts) and `pin`.
+RUN ln -s recolo-server /usr/local/bin/pinboard-server && ln -s recolo /usr/local/bin/pin
 COPY --from=web /src/dist /app/web
-ENV PINBOARD_DIR=/data PINBOARD_WEB=/app/web PINBOARD_LISTEN=0.0.0.0:8787
-USER pinboard
+ENV RECOLO_DIR=/data RECOLO_WEB=/app/web RECOLO_LISTEN=0.0.0.0:8787
+USER recolo
 VOLUME /data
 EXPOSE 8787
-HEALTHCHECK --interval=30s --timeout=5s CMD ["pinboard-server", "--version"]
-CMD ["pinboard-server"]
+HEALTHCHECK --interval=30s --timeout=5s CMD ["recolo-server", "--version"]
+CMD ["recolo-server"]

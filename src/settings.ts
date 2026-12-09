@@ -56,11 +56,11 @@ function syncSection(box: HTMLElement, first: SyncStatus): () => void {
         ].filter(Boolean).join(", ")
       : "";
     box.innerHTML = st.state === "off"
-      ? `<p class="set-hint">Keep your boards on your own server (<code>pinboard-server</code>, see the guide in
+      ? `<p class="set-hint">Keep your boards on your own server (<code>recolo-server</code>, see the guide in
           <code>docs/server.md</code>) and in sync on all your devices. Make a token for this device on the server:
-          <code>pinboard-server token add "laptop"</code>.</p>
+          <code>recolo-server token add "laptop"</code>.</p>
         <div class="field-row-stacked"><label for="s-sync-url">Server address</label>
-          <input id="s-sync-url" placeholder="pinboard.example.com" autocomplete="url" spellcheck="false"/></div>
+          <input id="s-sync-url" placeholder="recolo.example.com" autocomplete="url" spellcheck="false"/></div>
         <div class="field-row-stacked"><label for="s-sync-token">This device's token</label>
           <input id="s-sync-token" type="password" placeholder="pb_…" autocomplete="off" spellcheck="false"/></div>
         <div class="set-cache"><span id="s-sync-msg"></span><button id="s-sync-go">Connect</button></div>`
@@ -117,7 +117,7 @@ function syncSection(box: HTMLElement, first: SyncStatus): () => void {
   });
 }
 
-/** As the web page of pinboard-server: who is logged in, and logging out. */
+/** As the web page of recolo-server: who is logged in, and logging out. */
 function serverSettings() {
   const shade = h("div", { class: "shade" });
   const win = h("div", { id: "settings", class: "window active pb-dialog", role: "dialog", "aria-label": "Settings" });
@@ -126,7 +126,7 @@ function serverSettings() {
       <div class="title-bar-controls"><button aria-label="Close" data-x></button></div></div>
     <div class="window-body has-space">
       <fieldset>
-        <legend>Pinboard on your server</legend>
+        <legend>Recolo on your server</legend>
         <p>This browser is logged in${serverDevice ? ` with the token <b>${esc(serverDevice)}</b>` : ""}. Your boards are kept on the
           server and sync with your devices.</p>
         <p class="set-hint">The board folder and video conversion are set in the desktop app.
@@ -186,15 +186,15 @@ export async function openSettings(onSaved: (s: Settings) => void) {
           the <code>pin</code> command and the MCP server for AI assistants all use this folder.</p>
         <p class="set-cur">Now: <code>${esc(loc.current)}</code>${loc.chosen ? "" : " (the default)"}</p>
         ${loc.env
-          ? `<p class="set-ff missing">The PINBOARD_DIR environment variable is set, so it decides the folder and this setting is ignored.</p>`
+          ? `<p class="set-ff missing">The RECOLO_DIR environment variable is set, so it decides the folder and this setting is ignored.</p>`
           : `<div class="field-row-stacked"><label for="s-loc">Use this folder instead</label>
               <input id="s-loc" value="${esc(loc.chosen ?? "")}" placeholder="${esc(loc.system)}"/></div>
             <div class="field-row"><input type="checkbox" id="s-loc-copy" checked/><label for="s-loc-copy">Copy my boards there (boards already there are kept)</label></div>
-            <div class="set-cache"><span>Pinboard restarts to switch folders.</span><button id="s-loc-set">Switch folder</button>${loc.chosen ? `<button id="s-loc-reset">Back to the default</button>` : ""}</div>`}
+            <div class="set-cache"><span>Recolo restarts to switch folders.</span><button id="s-loc-set">Switch folder</button>${loc.chosen ? `<button id="s-loc-reset">Back to the default</button>` : ""}</div>`}
       </fieldset>
       <fieldset>
         <legend>Videos that can't play here</legend>
-        <p class="set-hint">Many .mp4 files use codecs (H.264, AAC) the Linux app can't play. Pinboard can convert
+        <p class="set-hint">Many .mp4 files use codecs (H.264, AAC) the Linux app can't play. Recolo can convert
           them to WebM with <b>ffmpeg</b> and keep the copies in a cache.</p>
         <div class="field-row"><input type="checkbox" id="s-tc" ${v.transcode ? "checked" : ""}/><label for="s-tc">Convert them with ffmpeg</label></div>
         <p class="set-ff ${info.ffmpeg ? "ok" : "missing"}">${info.ffmpeg
@@ -256,7 +256,7 @@ export async function openSettings(onSaved: (s: Settings) => void) {
     if (dir !== null && !dir.trim()) return toast("Type the folder to use first", "error");
     const copy = win.querySelector<HTMLInputElement>("#s-loc-copy")?.checked ?? false;
     try {
-      toast("Switching folders, Pinboard restarts…");
+      toast("Switching folders, Recolo restarts…");
       await api.setLocation(dir === null ? null : dir.trim(), copy);
     } catch (e) {
       toast(String(e), "error");
