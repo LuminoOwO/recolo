@@ -3,6 +3,7 @@ import "./style.css";
 import * as apiMod from "./api";
 import { api, assetUrlNow, init, inTauri, isVideoPath, onBoardChanged, onFileDrop, onVideoProgress, pinFileUrl, type Settings } from "./api";
 import { freeze, isAnimated, isGifSrc, isPaused, setPaused, unfreeze } from "./gif";
+import { loadGrid } from "./grid";
 import { openSettings, syncLine, watchSync } from "./settings";
 import type { Board, BoardSummary, Edge, Kind, Pin } from "./types";
 import { COLORS, FOLDED_H, FOLDED_W, FOLDER_H } from "./types";
@@ -42,6 +43,7 @@ const byId = (id: string) => S.board?.pins.find((p) => p.id === id);
 const app = document.getElementById("app")!;
 app.innerHTML = `
 <div id="plane" tabindex="0" aria-label="Board">
+  <div id="grid" hidden></div>
   <div id="world"><svg id="hits" aria-hidden="true"></svg><svg id="strings" aria-hidden="true"></svg><div id="pins"></div><svg id="tags" aria-hidden="true"></svg></div>
   <div id="marquee" hidden></div>
 </div>
@@ -57,6 +59,7 @@ app.innerHTML = `
   <button id="b-folder" title="New folder (around the selected pins)">${icons.newFolder}<span>Folder</span></button>
   <button id="b-connect" title="Connect two pins with string" aria-pressed="false">${icons.string}<span>String</span></button>
   <button id="b-tray" title="Pins Claude added, waiting for a spot" hidden>${icons.claude}<span>From Claude</span><b id="tray-count"></b></button>
+  <button id="b-keys" title="Keyboard shortcuts (F1)" aria-label="Keyboard shortcuts">?</button>
   <button id="b-theme" title="Light / dark"></button>
   <button id="b-settings" title="Settings" aria-label="Settings">${icons.gear}</button>
 </div>
@@ -111,9 +114,22 @@ function sharpenSoon(z: number) {
   }, 250);
 }
 
+let grid = loadGrid();
+addEventListener("pb-grid", () => {
+  grid = loadGrid();
+  applyView();
+});
+const gridEl = document.getElementById("grid")!;
+
 function applyView() {
   const { x, y, z } = S.view;
   world.style.transform = `translate(${x}px, ${y}px) scale(${z})`;
+  // Grid lines move and scale with the board (hidden when they'd be closer than 6 px).
+  gridEl.hidden = !grid.show || grid.size * z < 6;
+  if (!gridEl.hidden) {
+    gridEl.style.backgroundSize = `${grid.size * z}px ${grid.size * z}px`;
+    gridEl.style.backgroundPosition = `${x}px ${y}px`;
+  }
   sharpenSoon(z);
   // The cork moves and scales with the board.
   const tile = CORK_TILE * z;
@@ -279,7 +295,7 @@ function inner(p: Pin): string {
       const src = p.asset ? assetUrlNow(b.id, p.asset) : p.url ?? "";
       const gif = isGifSrc(src) ? `<button class="gif-btn" data-gif hidden title="Pause" aria-label="Pause the GIF">⏸</button>` : "";
       return `${pushpin}${claude}<figure class="polaroid" data-missing="${p.asset ? "This picture hasn't arrived yet. It comes from the device that added it." : "This picture can't be loaded right now."}"><img src="${esc(src)}" alt="${esc(p.title || p.asset || "picture")}" draggable="false" loading="lazy"/>${gif}
-        <figcaption>${esc(p.title || p.asset || domain(p.url))}</figcaption></figure>`;
+        <figcaption${p.title ? "" : ' class="fname"'}>${esc(p.title || p.asset || domain(p.url))}</figcaption></figure>`;
     }
     case "file":
       if (isVideoPath(p.path)) {
@@ -295,17 +311,42 @@ function inner(p: Pin): string {
       return tile(p, pushpin + claude);
     case "folder": {
       const n = descendants(p.id).length;
+      const inside = folderContents(p.id);
       if (p.folded) {
+        // What's inside at a glance: one small icon per kind, with how many.
+        const kinds = inside.length
+          ? `<div class="kinds" title="${esc(inside.map(([k, c]) => `${c} ${KIND_WORDS[k][c === 1 ? 0 : 1]}`).join(", "))}">${inside
+              .map(([k, c]) => `<span class="kind">${icons[KIND_ICON[k]]}${c}</span>`)
+              .join("")}</div>`
+          : `<div class="sub">empty</div>`;
         return `${pushpin}${claude}<div class="folder-card"><span class="big">${icons.folder}</span>
-          <div class="ttl">${esc(p.title || "Folder")}</div><div class="sub">${n} pin${n === 1 ? "" : "s"} inside</div>
+          <div class="ttl">${esc(p.title || "Folder")}</div>${kinds}
           <button class="unfold" data-unfold>Unfold</button></div>`;
       }
       return `${pushpin}${aiBadge}<div class="window glass active frame">
-        <div class="title-bar" data-grab><div class="title-bar-text">${icons.dir}<span>${esc(p.title || "Folder")}</span><small>${n} pin${n === 1 ? "" : "s"}</small></div>
+        <div class="title-bar" data-grab><div class="title-bar-text">${icons.dir}<span>${esc(p.title || "Folder")}</span><small title="${esc(inside.map(([k, c]) => `${c} ${KIND_WORDS[k][c === 1 ? 0 : 1]}`).join(", "))}">${n} pin${n === 1 ? "" : "s"}</small></div>
           <div class="title-bar-controls"><button aria-label="Minimize" title="Fold" data-fold></button></div></div>
         <div class="window-body"></div><span class="grip" data-grip title="Resize"></span></div>`;
     }
   }
+}
+
+// Kinds of pins, in the order a folder card lists them, with their icon and words.
+type ContentKind = "note" | "link" | "image" | "video" | "file" | "dir" | "folder";
+const KIND_ORDER: ContentKind[] = ["note", "link", "image", "video", "file", "dir", "folder"];
+const KIND_ICON: Record<ContentKind, keyof typeof icons> = { note: "note", link: "link", image: "image", video: "video", file: "file", dir: "dir", folder: "dir" };
+const KIND_WORDS: Record<ContentKind, [string, string]> = {
+  note: ["note", "notes"], link: ["link", "links"], image: ["picture", "pictures"], video: ["video", "videos"],
+  file: ["file", "files"], dir: ["folder on disk", "folders on disk"], folder: ["folder", "folders"],
+};
+/** What a folder holds (all levels): [kind, how many], in a fixed order, only kinds that occur. */
+function folderContents(id: string): [ContentKind, number][] {
+  const count = new Map<ContentKind, number>();
+  for (const p of descendants(id)) {
+    const k: ContentKind = p.kind === "file" && isVideoPath(p.path) ? "video" : (p.kind as ContentKind);
+    count.set(k, (count.get(k) ?? 0) + 1);
+  }
+  return KIND_ORDER.filter((k) => count.has(k)).map((k) => [k, count.get(k)!]);
 }
 
 const rendered = new Map<string, string>(); // pin id → render key
@@ -325,7 +366,7 @@ function render() {
   vis.forEach((p, i) => {
     keep.add(p.id);
     let el = pinsEl.querySelector<HTMLElement>(`[data-id="${p.id}"]`);
-    const key = JSON.stringify([p.updated, p.title, p.text, p.url, p.path, p.asset, p.color, p.folded, p.w, p.h, p.by, descendants(p.id).length]);
+    const key = JSON.stringify([p.updated, p.title, p.text, p.url, p.path, p.asset, p.color, p.folded, p.w, p.h, p.by, p.kind === "folder" ? JSON.stringify(folderContents(p.id)) : 0]);
     if (!el) {
       el = h("div", { "data-id": p.id });
       pinsEl.append(el);
@@ -446,13 +487,24 @@ function drawStrings() {
   // Labels keep off the cards (open folder windows don't count: strings inside them cross them anyway)
   // and off each other.
   const obstacles: Box[] = b.pins.filter((p) => !p.inbox && !hidden(p) && !(p.kind === "folder" && !p.folded)).map(rect);
+  // Strings on top run over the cards' text: there they're drawn faint (a mask), so the text stays
+  // readable; near the pushpins (the cards' top 16 px) and for the selected string, fully.
+  const BIG = 1e6;
+  const fade =
+    stringMode === "top" && obstacles.length
+      ? `<mask id="over-cards" maskUnits="userSpaceOnUse" x="${-BIG}" y="${-BIG}" width="${2 * BIG}" height="${2 * BIG}"><rect x="${-BIG}" y="${-BIG}" width="${2 * BIG}" height="${2 * BIG}" fill="#fff"/>${obstacles
+          .map((r) => `<rect x="${r.x}" y="${r.y + 16}" width="${r.w}" height="${Math.max(0, r.h - 16)}" fill="#333"/>`)
+          .join("")}</mask>`
+      : "";
+  let selected = "";
   for (const g of groups.values()) {
     // On top of the cards the string stops at the pushpin's rim, so it looks tied around the pin.
     const { d, at } = stringPath(g.a, g.b, stringMode === "top" ? 8 : 0);
     const sel = g.edges.some((e) => e.id === S.edge);
     const ids = g.edges.map((e) => e.id).join(" ");
     hits += `<path class="hit" d="${d}" data-edges="${ids}"/>`;
-    out += `<path class="shadow" d="${d}"/><path class="string${sel ? " sel" : ""}" d="${d}"/>`;
+    if (sel) selected += `<path class="shadow" d="${d}"/><path class="string sel" d="${d}"/>`;
+    else out += `<path class="shadow" d="${d}"/><path class="string" d="${d}"/>`;
     const labels = g.edges.map((e) => e.label).filter(Boolean) as string[];
     const text = labels.length ? labels.join(", ") : g.edges.length > 1 ? `×${g.edges.length}` : "";
     if (text) {
@@ -462,6 +514,7 @@ function drawStrings() {
       tags += `<g class="tag" data-edges="${ids}" transform="translate(${spot.x - w / 2},${spot.y - 11})"><rect width="${w}" height="22" rx="11"/><text x="${w / 2}" y="15">${esc(text)}</text></g>`;
     }
   }
+  out = fade ? `${fade}<g mask="url(#over-cards)">${out}</g>${selected}` : out + selected;
   if (rubber) out += `<path class="string rubber" d="${stringPath({ x: rubber.x1, y: rubber.y1 }, { x: rubber.x2, y: rubber.y2 }).d}"/>`;
   svg.innerHTML = out;
   hitsSvg.innerHTML = hits;
@@ -726,12 +779,12 @@ function readAsDataUrl(f: Blob): Promise<string> {
   });
 }
 
-async function addImages(files: File[], at = centre()) {
+async function addImages(files: File[], at = centre(), parent?: string) {
   let i = 0;
   for (const f of files) {
     if (!f.type.startsWith("image/")) continue;
     const data = await readAsDataUrl(f);
-    await run(() => api.importImage(S.board!.id, f.name || "pasted.png", data, at.x - 130 + i * 30, at.y - 100 + i * 30));
+    await run(() => api.importImage(S.board!.id, f.name || "pasted.png", data, at.x - 130 + i * 30, at.y - 100 + i * 30, parent));
     i++;
   }
 }
@@ -985,15 +1038,20 @@ $("file-image").addEventListener("change", (e) => {
 });
 
 // ---------- connect mode ----------
-function startConnect(from?: string) {
+/** A string started from a pushpin (click or tap): ends after one string, or with Esc / a click on the cork. */
+let connectOnce = false;
+function startConnect(from?: string, once = false) {
   if (stringMode === "hidden") setStringMode("top");
   S.connect = true;
   S.connectFrom = from ?? null;
+  connectOnce = once;
   $("b-connect").setAttribute("aria-pressed", "true");
-  if (!from) toast(`${touchUi() ? "Tap" : "Click"} two pins to tie them (tied already: cuts the string). String again to finish.`);
+  if (once) toast(`Now ${touchUi() ? "tap" : "click"} the pin to tie it to (tied already: cuts the string). Esc or the cork: cancel.`);
+  else if (!from) toast(`${touchUi() ? "Tap" : "Click"} two pins to tie them (tied already: cuts the string). String again to finish.`);
   render();
 }
 function stopConnect() {
+  connectOnce = false;
   S.connect = false;
   S.connectFrom = null;
   $("b-connect").setAttribute("aria-pressed", "false");
@@ -1006,6 +1064,7 @@ function connectClick(id: string) {
   }
   if (S.connectFrom !== id) toggleString(S.connectFrom, id);
   S.connectFrom = null;
+  if (connectOnce) return stopConnect();
   render();
 }
 
@@ -1053,9 +1112,9 @@ function stringMenu(edgeId: string, x: number, y: number) {
 
 // ---------- pointer handling ----------
 type Drag =
-  | { kind: "pan"; sx: number; sy: number; vx: number; vy: number }
+  | { kind: "pan"; sx: number; sy: number; vx: number; vy: number; armed?: boolean }
   | { kind: "pins"; sx: number; sy: number; start: Map<string, { x: number; y: number }>; moved: boolean; id: string; additive: boolean }
-  | { kind: "string"; from: string }
+  | { kind: "string"; from: string; sx: number; sy: number }
   | { kind: "resize"; id: string; sx: number; sy: number; w: number; h: number }
   | { kind: "box"; sx: number; sy: number; add: boolean };
 
@@ -1115,13 +1174,17 @@ plane.addEventListener("pointerdown", (e) => {
     connectClick(id);
     return;
   }
+  // A string started from a pushpin, then a click on the cork: never mind.
+  if (!id && S.connect && connectOnce) stopConnect();
+  // Touch: remember a tap on a pushpin (pointerup starts a string from it).
+  pushTap = id && t.closest("[data-pushpin]") && e.pointerType !== "mouse" ? { id, x: e.clientX, y: e.clientY, t: Date.now() } : null;
   if (id && t.closest("[data-grip]")) {
     const p = byId(id)!;
     drag = { kind: "resize", id, sx: e.clientX, sy: e.clientY, w: p.w, h: p.h ?? FOLDER_H };
     return;
   }
   if (id && t.closest("[data-pushpin]") && e.pointerType === "mouse") {
-    drag = { kind: "string", from: id };
+    drag = { kind: "string", from: id, sx: e.clientX, sy: e.clientY };
     return;
   }
   if (id) {
@@ -1169,13 +1232,16 @@ function startPanOrBox(e: PointerEvent) {
   }
   if (!S.connect) select([]);
   drag = { kind: "pan", sx: e.clientX, sy: e.clientY, vx: S.view.x, vy: S.view.y };
-  if (e.pointerType !== "mouse") {
+  // Held still for a moment: dragging now draws a selection box (instead of panning); on touch,
+  // letting go without moving opens the menu.
+  if (e.button === 0 || e.pointerType !== "mouse") {
     longPress = window.setTimeout(() => {
       if (drag?.kind === "pan" && Math.hypot(S.view.x - drag.vx, S.view.y - drag.vy) < 6) {
-        drag = null;
-        planeMenu(e.clientX, e.clientY);
+        drag.armed = true;
+        plane.classList.add("box-armed");
+        if (e.pointerType !== "mouse") navigator.vibrate?.(12);
       }
-    }, 550);
+    }, 400);
   }
 }
 
@@ -1197,14 +1263,22 @@ plane.addEventListener("pointermove", (e) => {
   const z = S.view.z;
   switch (drag.kind) {
     case "pan":
+      if (drag.armed) {
+        // Long press, then drag: a selection box from where the finger / mouse went down.
+        if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 6) {
+          plane.classList.remove("box-armed");
+          drag = { kind: "box", sx: drag.sx, sy: drag.sy, add: false };
+        }
+        break;
+      }
       S.view.x = drag.vx + e.clientX - drag.sx;
       S.view.y = drag.vy + e.clientY - drag.sy;
       if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 6) clearTimeout(longPress);
       applyView();
       break;
     case "pins": {
-      const dx = (e.clientX - drag.sx) / z, dy = (e.clientY - drag.sy) / z;
-      if (!drag.moved && Math.hypot(dx * z, dy * z) < 4) return;
+      if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 4) return;
+      const { dx, dy } = dragDelta(drag, e);
       drag.moved = true;
       clearTimeout(longPress);
       for (const [id, s] of drag.start) {
@@ -1246,10 +1320,22 @@ plane.addEventListener("pointermove", (e) => {
   }
 });
 
+/** How far dragged pins move (board units, whole numbers): with the grid on, the grabbed pin's
+ * corner snaps to it (Alt: free) and the others keep their places around it. */
+function dragDelta(d: { sx: number; sy: number; start: Map<string, { x: number; y: number }>; id: string }, e: PointerEvent): { dx: number; dy: number } {
+  let dx = Math.round((e.clientX - d.sx) / S.view.z), dy = Math.round((e.clientY - d.sy) / S.view.z);
+  const anchor = d.start.get(d.id);
+  if (grid.snap && !e.altKey && anchor) {
+    dx = Math.round((anchor.x + dx) / grid.size) * grid.size - anchor.x;
+    dy = Math.round((anchor.y + dy) / grid.size) * grid.size - anchor.y;
+  }
+  return { dx, dy };
+}
+
 /** The unfolded folder (or folded folder card) under the pointer, for dropping into. */
-function dropFolder(sx: number, sy: number, dragged: string): Pin | null {
+function dropFolder(sx: number, sy: number, dragged: string, keepSelected = false): Pin | null {
   const w = toWorld(sx, sy);
-  const banned = new Set([dragged, ...descendants(dragged).map((p) => p.id), ...S.selected]);
+  const banned = new Set([dragged, ...descendants(dragged).map((p) => p.id), ...(keepSelected ? [] : S.selected)]);
   const hits = S.board!.pins.filter((p) => p.kind === "folder" && !p.inbox && !hidden(p) && !banned.has(p.id)).filter((p) => {
     const r = rect(p);
     return w.x >= r.x && w.x <= r.x + r.w && w.y >= r.y && w.y <= r.y + r.h;
@@ -1264,7 +1350,13 @@ function highlightDrop(sx: number, sy: number, dragged: string) {
   if (f && f.id !== byId(dragged)?.parent) pinsEl.querySelector(`[data-id="${f.id}"]`)?.classList.add("drop-target");
 }
 
+let pushTap: { id: string; x: number; y: number; t: number } | null = null;
+
 plane.addEventListener("pointerup", async (e) => {
+  // A tap (not a drag or a long press) on a pushpin: start a string from that pin.
+  const tap = pushTap;
+  pushTap = null;
+  if (tap && !S.connect && Date.now() - tap.t < 500 && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 8) setTimeout(() => startConnect(tap.id, true));
   pointers.delete(e.pointerId);
   if (pointers.size < 2) pinch = null;
   clearTimeout(longPress);
@@ -1286,7 +1378,8 @@ plane.addEventListener("pointerup", async (e) => {
         return;
       }
       const roots = topLevel([...S.selected]).filter((id) => d.start.has(id));
-      const moves = roots.map((id) => ({ id, x: d.start.get(id)!.x + Math.round((e.clientX - d.sx) / S.view.z), y: d.start.get(id)!.y + Math.round((e.clientY - d.sy) / S.view.z) }));
+      const { dx, dy } = dragDelta(d, e);
+      const moves = roots.map((id) => ({ id, x: d.start.get(id)!.x + dx, y: d.start.get(id)!.y + dy }));
       const target = dropFolder(e.clientX, e.clientY, d.id);
       await grouped(async () => {
         const r = await run(() => api.movePins(b, moves));
@@ -1302,6 +1395,12 @@ plane.addEventListener("pointerup", async (e) => {
       break;
     }
     case "pan": {
+      plane.classList.remove("box-armed");
+      // Touch: a long press without moving opens the menu (on letting go).
+      if (d.armed) {
+        if (e.pointerType !== "mouse") planeMenu(e.clientX, e.clientY);
+        break;
+      }
       // Double-click on bare cork: a new note there.
       if (e.pointerType !== "mouse" || e.button !== 0 || Math.hypot(e.clientX - d.sx, e.clientY - d.sy) > 4) break;
       const now = Date.now();
@@ -1316,6 +1415,7 @@ plane.addEventListener("pointerup", async (e) => {
       const el = document.elementFromPoint(e.clientX, e.clientY)?.closest(".pin") as HTMLElement | null;
       const to = el?.dataset.id;
       if (to && to !== d.from) toggleString(d.from, to);
+      else if (Math.hypot(e.clientX - d.sx, e.clientY - d.sy) < 5) startConnect(d.from, true); // a click on the pushpin
       else drawStrings();
       break;
     }
@@ -1360,6 +1460,7 @@ plane.addEventListener("pointercancel", (e) => {
   pointers.delete(e.pointerId);
   pinch = null;
   drag = null;
+  plane.classList.remove("box-armed");
   rubber = null;
   marquee.hidden = true;
   clearTimeout(longPress);
@@ -1631,7 +1732,7 @@ const KEYS: [string, string][] = [
   ["Del, Backspace", "Remove the selection"],
   ["Ctrl+D", "Duplicate"],
   ["Ctrl+C / Ctrl+X", "Copy / cut as text"],
-  ["Ctrl+V", "Paste a picture, link, path or text as a pin"],
+  ["Ctrl+V", "Paste a picture, link, path or text as a pin (at the mouse; over an open folder: into it)"],
   ["Ctrl+G", "Folder around the selection"],
   ["Ctrl+A", "Select everything"],
   ["Tab, Shift+Tab", "Next / previous pin"],
@@ -1644,11 +1745,34 @@ const KEYS: [string, string][] = [
   ["F", "Zoom to the selection"],
   ["L", "Strings: on top / behind the pins / hidden"],
   ["Esc", "Cancel a drag, close menus, clear the selection"],
+  ["F1, ?", "This list (type to search it)"],
 ];
 
 function showKeys() {
-  const rows = KEYS.map(([k, v]) => `<tr><td>${k.split(", ").map((x) => `<kbd>${esc(x)}</kbd>`).join(" ")}</td><td>${esc(v)}</td></tr>`).join("");
-  dialog("Keyboard and mouse", [], "Close", `<table class="keys">${rows}</table>`, { cancel: false, wide: true });
+  const rows = KEYS.map(([k, v]) => `<tr data-find="${esc(`${k} ${v}`.toLowerCase())}"><td>${k.split(", ").map((x) => `<kbd>${esc(x)}</kbd>`).join(" ")}</td><td>${esc(v)}</td></tr>`).join("");
+  const search = `<input id="keys-find" type="search" placeholder="Search, e.g. zoom, folder, Ctrl" aria-label="Search the shortcuts" autocomplete="off"/>`;
+  dialog("Keyboard and mouse", [], "Close", `${search}<table class="keys">${rows}</table><p class="keys-none" hidden>Nothing found.</p>`, { cancel: false, wide: true });
+  const find = document.getElementById("keys-find") as HTMLInputElement | null;
+  if (!find) return;
+  // Every word typed must appear in the row (keys or what they do).
+  find.addEventListener("input", () => {
+    const words = find.value.toLowerCase().split(/\s+/).filter(Boolean);
+    let shown = 0;
+    document.querySelectorAll<HTMLElement>(".keys tr[data-find]").forEach((tr) => {
+      const hit = words.every((w) => tr.dataset.find!.includes(w));
+      tr.hidden = !hit;
+      if (hit) shown++;
+    });
+    document.querySelector<HTMLElement>(".keys-none")!.hidden = shown > 0;
+  });
+  find.addEventListener("keydown", (e) => {
+    // Enter would close the list (the dialog's own key handler); Esc still closes it.
+    if (e.key === "Enter") {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  });
+  find.focus();
 }
 
 /** Esc during a drag: put everything back where it was. */
@@ -1763,7 +1887,8 @@ document.addEventListener("keydown", (e) => {
     fit();
   } else if (lower === "f" && S.selected.size) {
     fitTo([...S.selected].map(byId).filter((p): p is Pin => !!p && !hidden(p)));
-  } else if (k === "?") {
+  } else if (k === "?" || k === "F1") {
+    e.preventDefault();
     showKeys();
   }
 });
@@ -1796,21 +1921,36 @@ plane.addEventListener("auxclick", (e) => {
   if (e.button === 1) e.preventDefault();
 });
 
+// Where the mouse is over the board (for Ctrl+V): none on touch screens or when it left the board.
+let mouseAt: { x: number; y: number } | null = null;
+plane.addEventListener("pointermove", (e) => {
+  mouseAt = e.pointerType === "mouse" ? { x: e.clientX, y: e.clientY } : null;
+});
+plane.addEventListener("pointerleave", () => (mouseAt = null));
+
+/** Where pasted things go: at the mouse (inside a folder if it points at an open one), else the middle. */
+function pasteSpot(): { at: { x: number; y: number }; parent?: string } {
+  if (!mouseAt) return { at: centre() };
+  return { at: toWorld(mouseAt.x, mouseAt.y), parent: dropFolder(mouseAt.x, mouseAt.y, "", true)?.id };
+}
+
 document.addEventListener("paste", async (e) => {
   if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || !S.board) return;
   if (middlePressed) return e.preventDefault(); // the X11 middle-click paste, not one the user asked for
   const files = [...(e.clipboardData?.files ?? [])].filter((f) => f.type.startsWith("image/"));
+  const { at, parent } = pasteSpot();
   if (files.length) {
     e.preventDefault();
-    return addImages(files);
+    return addImages(files, at, parent);
   }
   const text = e.clipboardData?.getData("text/plain")?.trim();
   if (!text) return;
   e.preventDefault();
-  const at = centre();
-  if (/^https?:\/\/\S+$/i.test(text)) run(() => api.addPin(S.board!.id, { kind: "link", url: text, x: at.x - 130, y: at.y - 50 }));
-  else if (/^(\/|~\/|[A-Za-z]:\\)\S/.test(text) && !text.includes("\n")) run(() => api.addPaths(S.board!.id, [text], at.x - 120, at.y - 40));
-  else run(() => api.addPin(S.board!.id, { kind: "note", text, x: at.x - 110, y: at.y - 60 }));
+  // At the mouse, the new pin's corner sits right where it points (in the middle: centred on it).
+  const [dx, dy] = mouseAt ? [-20, -10] : [-110, -60];
+  if (/^https?:\/\/\S+$/i.test(text)) run(() => api.addPin(S.board!.id, { kind: "link", url: text, x: at.x + dx, y: at.y + dy, parent }));
+  else if (/^(\/|~\/|[A-Za-z]:\\)\S/.test(text) && !text.includes("\n")) run(() => api.addPaths(S.board!.id, [text], at.x + dx, at.y + dy, parent));
+  else run(() => api.addPin(S.board!.id, { kind: "note", text, x: at.x + dx, y: at.y + dy, parent }));
 });
 
 // Files dragged in from the desktop.
@@ -2188,6 +2328,7 @@ $("b-path").addEventListener("click", () => addPath());
 $("b-folder").addEventListener("click", newFolder);
 $("b-connect").addEventListener("click", () => (S.connect ? stopConnect() : startConnect(S.selected.size === 1 ? [...S.selected][0] : undefined)));
 $("b-tray").addEventListener("click", () => toggleTray());
+$("b-keys").addEventListener("click", () => showKeys());
 $("z-in").addEventListener("click", () => zoomAt(innerWidth / 2, innerHeight / 2, 1.25));
 $("z-out").addEventListener("click", () => zoomAt(innerWidth / 2, innerHeight / 2, 0.8));
 $("z-level").addEventListener("click", () => {

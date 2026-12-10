@@ -4,6 +4,24 @@ Versions: a release with bug fixes only raises the last number (0.2.0 → 0.2.1)
 bigger changes raise the middle one (0.2.x → 0.3.0). Each version's section here becomes the
 text of its GitHub release.
 
+## [0.3.0] - 2026-12-10
+
+### New
+- **Ctrl+V at the mouse:** pasted text, links, paths and pictures land where the mouse points, and
+  into an open folder when it points at one (without a mouse: in the middle, as before).
+- **Click a pushpin to tie a string:** click or tap the pushpin, then the pin to tie it to; ends by
+  itself (Esc or a click on the cork cancels). Dragging pushpin to pushpin still works.
+- **Select by holding:** hold the mouse or a finger on empty cork for a moment, then drag: a
+  selection box (on phones a long press without moving still opens the menu).
+- **Board grid** (Settings → Board grid): snap pins to a grid while dragging (Alt: free), show the
+  grid, three spacings. Per device.
+- **Strings over text are faint:** with strings on top, a string is drawn faint where it crosses a
+  card, so the text stays readable.
+- **Folder preview:** a folded folder shows what's inside: an icon per kind with how many (notes,
+  links, pictures, videos, files, folders), written out on hover.
+- **Keyboard shortcuts with search:** F1 (or the new ? button) opens the list; type to filter it.
+- **Picture file names** (pictures without a title) are small and grey, right under the photo.
+
 ## [0.2.0] - 2026-12-10
 
 **Pinboard is now called Recolo** (Latin *recolere*: to go over again, to call to mind).

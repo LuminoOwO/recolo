@@ -63,6 +63,7 @@ button { font: var(--font); }
 :root[data-theme="dark"] input[type="text"],
 :root[data-theme="dark"] input[type="url"],
 :root[data-theme="dark"] input[type="password"],
+:root[data-theme="dark"] input[type="search"],
 :root[data-theme="dark"] input:not([type]),
 :root[data-theme="dark"] textarea { background-color: #1d2228; color: #e6edf5; border-color: #12161b #2c333b #333b44 #2c333b; }
 :root[data-theme="dark"] .title-bar-text { color: #fff; text-shadow: 0 0 8px #000, 0 0 8px #000, 0 0 6px #000; }
@@ -99,6 +100,10 @@ button { font: var(--font); }
 #plane:active { cursor: grabbing; }
 
 #world { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
+/* The board grid: fine lines over the cork, under the pins. */
+#grid { position: absolute; inset: 0; pointer-events: none; --grid-line: rgba(60, 35, 10, 0.3);
+  background-image: linear-gradient(to right, var(--grid-line) 1px, transparent 1px), linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px); }
+:root[data-theme="dark"] #grid { --grid-line: rgba(255, 235, 200, 0.18); }
 #pins { position: absolute; left: 0; top: 0; }
 #pins > .pin { z-index: 1000; }
 
@@ -211,6 +216,8 @@ html[data-strings="hidden"] #strings, html[data-strings="hidden"] #tags, html[da
 .polaroid.missing::before { content: attr(data-missing); display: flex; align-items: center; justify-content: center; min-height: 150px; padding: 0 16px; text-align: center; font-size: 12px; line-height: 1.4; color: #666;
   background: repeating-linear-gradient(135deg, #ecebe6 0 10px, #e3e1da 10px 20px); border: 1px dashed #b9b6ad; }
 .polaroid figcaption { padding: 6px 2px 9px; text-align: center; font-size: 11.5px; color: #3a3a3a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Only a file name (no title of its own): small and grey, right under the photo on the right. */
+.polaroid figcaption.fname { padding: 3px 1px 7px; text-align: right; font-size: 9.5px; color: #8a8a8a; }
 
 /* folders, folded: an Explorer tile */
 .folder-card { position: relative; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 9px 10px 6px; text-align: center; border-radius: 6px; color: var(--card-text);
@@ -220,6 +227,9 @@ html[data-strings="hidden"] #strings, html[data-strings="hidden"] #tags, html[da
 .folder-card > * { flex-shrink: 0; }
 .folder-card .big { width: 48px; height: 40px; }
 .folder-card .ttl { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.folder-card .kinds { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 7px; max-width: 100%; font-size: 11px; line-height: 14px; opacity: 0.85; }
+.folder-card .kind { display: inline-flex; align-items: center; gap: 2px; white-space: nowrap; }
+.folder-card .kind svg { width: 12px; height: 12px; flex: none; }
 .folder-card .unfold { min-width: 0; min-height: 19px; padding: 0 10px; font-size: 11px; margin-top: 2px; }
 
 /* folders, unfolded: a Windows 7 glass window with the pins on top */
@@ -247,6 +257,9 @@ html[data-strings="hidden"] #strings, html[data-strings="hidden"] #tags, html[da
 .hud-br { bottom: 14px; right: 14px; }
 .hud-br button { min-width: 28px; justify-content: center; padding: 0 6px; }
 #z-level { min-width: 52px; }
+#b-keys { font-weight: 700; min-width: 28px; justify-content: center; padding: 0 8px; }
+#keys-find { width: 100%; box-sizing: border-box; margin: 0 0 8px; }
+.keys-none { margin: 6px 0; opacity: 0.7; }
 :root[data-theme="dark"] #z-fit svg path { stroke: #9cc9f2; }
 #board-name { margin: 0 6px 0 6px; font: 600 15px "Segoe UI", "Noto Sans", sans-serif; color: var(--hud-text); text-shadow: var(--hud-glow); cursor: text; max-width: 40vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #tray-count { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; font-size: 11px; line-height: 18px; color: #fff; background: radial-gradient(circle at 35% 30%, #ffc6a8, #e8662a 55%, #8a2e08); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4); }
@@ -352,6 +365,7 @@ html[data-strings="hidden"] #strings, html[data-strings="hidden"] #tags, html[da
   .seg button:not([aria-pressed="true"]) { display: none; }
   .seg button[aria-pressed="true"] { border-radius: 3px; }
   #b-boards span { display: none; }
+  #b-keys { display: none; } /* phones: no keyboard */
   #board-name { max-width: none; flex: 1; }
   .pb-panel { top: 54px; left: 10px !important; right: 10px !important; width: auto; }
   .pushpin { width: 24px; height: 24px; margin-left: -12px; top: -6px; }
@@ -438,6 +452,7 @@ html[data-strings="hidden"] #strings, html[data-strings="hidden"] #tags, html[da
 .pb-menu .mi-label { flex: 1; text-align: left; }
 .pb-menu .mi-hint { margin-left: 18px; opacity: 0.6; font-size: 11px; white-space: nowrap; }
 #plane.space-pan, #plane.space-pan * { cursor: grab !important; }
+#plane.box-armed, #plane.box-armed * { cursor: crosshair !important; }
 .window.pb-dialog.wide[role="dialog"] { width: min(620px, calc(100vw - 24px)); }
 /* Undo 7.css's list-view table look (white box, fixed columns, no wrapping). */
 .keys { width: 100%; border: 0; border-collapse: collapse; background: none; table-layout: auto; white-space: normal; font-size: 12px; margin: 2px 0 4px; color: inherit; }

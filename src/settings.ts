@@ -3,6 +3,7 @@
 
 import { api, onServer, onSyncStatus, serverDevice, serverLogout, type CacheInfo, type Settings, type SyncStatus } from "./api";
 import { esc, h, toast } from "./ui";
+import { GRID_SIZES, loadGrid, saveGrid } from "./grid";
 
 const size = (b: number) => (b >= 1024 ** 3 ? `${(b / 1024 ** 3).toFixed(1)} GB` : `${Math.round(b / 1024 ** 2)} MB`);
 
@@ -117,6 +118,27 @@ function syncSection(box: HTMLElement, first: SyncStatus): () => void {
   });
 }
 
+/** "Board grid": snapping and/or visible lines (this device; takes effect right away). */
+function gridFieldset(): string {
+  const g = loadGrid();
+  const names: Record<number, string> = { 20: "Small (20)", 40: "Medium (40)", 80: "Large (80)" };
+  return `<fieldset>
+        <legend>Board grid</legend>
+        <div class="field-row"><input type="checkbox" id="s-grid-snap" ${g.snap ? "checked" : ""}/><label for="s-grid-snap">Snap pins to the grid when dragging (hold Alt to place freely)</label></div>
+        <div class="field-row"><input type="checkbox" id="s-grid-show" ${g.show ? "checked" : ""}/><label for="s-grid-show">Show the grid</label></div>
+        <div class="field-row"><label for="s-grid-size">Spacing</label>
+          <select id="s-grid-size">${GRID_SIZES.map((n) => `<option value="${n}" ${n === g.size ? "selected" : ""}>${names[n]}</option>`).join("")}</select></div>
+      </fieldset>`;
+}
+function bindGrid(win: HTMLElement) {
+  const read = () => ({
+    snap: win.querySelector<HTMLInputElement>("#s-grid-snap")!.checked,
+    show: win.querySelector<HTMLInputElement>("#s-grid-show")!.checked,
+    size: Number(win.querySelector<HTMLSelectElement>("#s-grid-size")!.value),
+  });
+  win.querySelectorAll("#s-grid-snap, #s-grid-show, #s-grid-size").forEach((el) => el.addEventListener("change", () => saveGrid(read())));
+}
+
 /** As the web page of recolo-server: who is logged in, and logging out. */
 function serverSettings() {
   const shade = h("div", { class: "shade" });
@@ -139,6 +161,7 @@ function serverSettings() {
           with a device token. Claude sees only the boards you share with AI (Boards panel → AI).</p>
         <p class="set-cur"><code id="s-mcp-url">${esc(location.origin)}/mcp</code></p>
       </fieldset>
+      ${gridFieldset()}
       <section class="dlg-buttons"><button class="default" data-x>Close</button></section>
     </div>`;
   const close = () => {
@@ -146,6 +169,7 @@ function serverSettings() {
     win.remove();
   };
   win.querySelectorAll("[data-x]").forEach((b) => b.addEventListener("click", close));
+  bindGrid(win);
   win.querySelector("#s-logout")!.addEventListener("click", async () => {
     await serverLogout();
     location.reload();
@@ -180,6 +204,7 @@ export async function openSettings(onSaved: (s: Settings) => void) {
         <legend>Sync with your server</legend>
         <div id="s-sync"></div>
       </fieldset>
+      ${gridFieldset()}
       <fieldset>
         <legend>Board folder</legend>
         <p class="set-hint">Where your boards are saved: one <code>board.json</code> per board plus its pictures. The app,
@@ -224,6 +249,7 @@ export async function openSettings(onSaved: (s: Settings) => void) {
     </div>`;
   const $ = <T extends HTMLElement>(id: string) => win.querySelector<T>(`#${id}`)!;
   const unwatch = syncSection($("s-sync"), syncSt);
+  bindGrid(win);
   const usage = (i: CacheInfo) =>
     ($("s-usage").textContent = `${i.files} converted video${i.files === 1 ? "" : "s"}, ${size(i.bytes)} in ${i.cache_dir}`);
   usage(info);
