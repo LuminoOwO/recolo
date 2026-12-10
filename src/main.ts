@@ -118,6 +118,7 @@ let grid = loadGrid();
 addEventListener("pb-grid", () => {
   grid = loadGrid();
   applyView();
+  if (S.board) drawStrings();
 });
 const gridEl = document.getElementById("grid")!;
 
@@ -472,6 +473,56 @@ function setStringMode(m: StringMode, quiet = false) {
   if (!quiet) toast(m === "top" ? "Strings on top" : m === "behind" ? "Strings behind the pins" : "Strings hidden");
 }
 
+/** Where the text on these cards is, line by line: boxes in each card's own (untilted) coordinates,
+ * plus the card's tilt. Cached per card while its text, size and tilt stay the same, so dragging
+ * stays cheap. */
+type TextLines = { x: number; y: number; w: number; h: number; tilt: number; boxes: Box[] };
+const textCache = new Map<string, { key: string; tilt: number; boxes: Box[] }>();
+function textLines(pins: Pin[]): TextLines[] {
+  const out: TextLines[] = [];
+  for (const p of pins) {
+    if (p.kind === "folder" && !p.folded) continue; // an open folder's pins are measured themselves
+    const el = pinsEl.querySelector<HTMLElement>(`[data-id="${p.id}"]`);
+    if (!el) continue;
+    const W = el.offsetWidth, H = el.offsetHeight;
+    const tilt = parseFloat(getComputedStyle(el).getPropertyValue("--tilt")) || 0;
+    const key = `${W}x${H}@${tilt}|${el.textContent}`;
+    let c = textCache.get(p.id);
+    if (!c || c.key !== key) {
+      // Undo what's on screen right now (zoom, and the card's own rotation/scale) to get card coordinates.
+      const m = new DOMMatrix(getComputedStyle(el).transform === "none" ? undefined : getComputedStyle(el).transform);
+      const ang = Math.atan2(m.b, m.a), sc = Math.hypot(m.a, m.b) * S.view.z;
+      const cos = Math.cos(-ang), sin = Math.sin(-ang);
+      const card = el.getBoundingClientRect();
+      const cx = card.left + card.width / 2, cy = card.top + card.height / 2;
+      const boxes: Box[] = [];
+      const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      const range = document.createRange();
+      for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+        if (!n.textContent?.trim()) continue;
+        const host = n.parentElement;
+        if (!host || host.closest("[hidden]") || getComputedStyle(host).visibility === "hidden") continue;
+        range.selectNodeContents(n);
+        for (const r of range.getClientRects()) {
+          const dx = r.left + r.width / 2 - cx, dy = r.top + r.height / 2 - cy;
+          const mx = (dx * cos - dy * sin) / sc + W / 2, my = (dx * sin + dy * cos) / sc + H / 2;
+          // A tilted line's screen box is a bit bigger than the line; take the tilt back out.
+          const s = Math.abs(Math.sin(ang)), k = Math.abs(Math.cos(ang));
+          const h = Math.max(1, (r.height - s * r.width) / (k || 1)) / sc, w = r.width / sc;
+          // Clipped (scrolled-away) text doesn't count.
+          const l = Math.max(0, mx - w / 2), t = Math.max(0, my - h / 2);
+          const rw = Math.min(W, mx + w / 2) - l, rh = Math.min(H, my + h / 2) - t;
+          if (rw > 1 && rh > 1) boxes.push({ x: l, y: t, w: rw, h: rh });
+        }
+      }
+      c = { key, tilt, boxes };
+      textCache.set(p.id, c);
+    }
+    if (c.boxes.length) out.push({ x: p.x, y: p.y, w: W, h: H, tilt: c.tilt, boxes: c.boxes });
+  }
+  return out;
+}
+
 function drawStrings() {
   const b = S.board!;
   const groups = new Map<string, { a: { x: number; y: number }; b: { x: number; y: number }; edges: Edge[] }>();
@@ -487,15 +538,28 @@ function drawStrings() {
   // Labels keep off the cards (open folder windows don't count: strings inside them cross them anyway)
   // and off each other.
   const obstacles: Box[] = b.pins.filter((p) => !p.inbox && !hidden(p) && !(p.kind === "folder" && !p.folded)).map(rect);
-  // Strings on top run over the cards' text: there they're drawn faint (a mask), so the text stays
-  // readable; near the pushpins (the cards' top 16 px) and for the selected string, fully.
-  const BIG = 1e6;
-  const fade =
-    stringMode === "top" && obstacles.length
-      ? `<mask id="over-cards" maskUnits="userSpaceOnUse" x="${-BIG}" y="${-BIG}" width="${2 * BIG}" height="${2 * BIG}"><rect x="${-BIG}" y="${-BIG}" width="${2 * BIG}" height="${2 * BIG}" fill="#fff"/>${obstacles
-          .map((r) => `<rect x="${r.x}" y="${r.y + 16}" width="${r.w}" height="${Math.max(0, r.h - 16)}" fill="#333"/>`)
-          .join("")}</mask>`
-      : "";
+  // Strings on top that cross text are faded there (Settings → Board): a mask that's dark over each
+  // line of text, blurred so the string fades out gradually instead of breaking off. The selected
+  // string stays fully visible.
+  const lines = stringMode === "top" && grid.fade ? textLines(b.pins.filter((p) => !p.inbox && !hidden(p))) : [];
+  let fade = "";
+  if (lines.length) {
+    const PAD = 4, SOFT = 5, BIG = 1e6, M = 4 * SOFT + 20;
+    const x0 = Math.min(...lines.map((c) => c.x)) - M, y0 = Math.min(...lines.map((c) => c.y)) - M;
+    const x1 = Math.max(...lines.map((c) => c.x + c.w)) + M, y1 = Math.max(...lines.map((c) => c.y + c.h)) + M;
+    const dark = lines
+      .map(
+        (c) =>
+          `<g transform="translate(${c.x},${c.y}) rotate(${c.tilt},${c.w / 2},${c.h / 2})">` +
+          c.boxes.map((r) => `<rect x="${r.x - PAD}" y="${r.y - PAD / 2}" width="${r.w + 2 * PAD}" height="${r.h + PAD}" rx="${PAD}"/>`).join("") +
+          `</g>`,
+      )
+      .join("");
+    fade =
+      `<filter id="fade-soft" filterUnits="userSpaceOnUse" x="${x0}" y="${y0}" width="${x1 - x0}" height="${y1 - y0}"><feGaussianBlur stdDeviation="${SOFT}"/></filter>` +
+      `<mask id="over-text" maskUnits="userSpaceOnUse" x="${-BIG}" y="${-BIG}" width="${2 * BIG}" height="${2 * BIG}">` +
+      `<rect x="${-BIG}" y="${-BIG}" width="${2 * BIG}" height="${2 * BIG}" fill="#fff"/><g filter="url(#fade-soft)" fill="#262626">${dark}</g></mask>`;
+  }
   let selected = "";
   for (const g of groups.values()) {
     // On top of the cards the string stops at the pushpin's rim, so it looks tied around the pin.
@@ -514,7 +578,7 @@ function drawStrings() {
       tags += `<g class="tag" data-edges="${ids}" transform="translate(${spot.x - w / 2},${spot.y - 11})"><rect width="${w}" height="22" rx="11"/><text x="${w / 2}" y="15">${esc(text)}</text></g>`;
     }
   }
-  out = fade ? `${fade}<g mask="url(#over-cards)">${out}</g>${selected}` : out + selected;
+  out = fade ? `${fade}<g mask="url(#over-text)">${out}</g>${selected}` : out + selected;
   if (rubber) out += `<path class="string rubber" d="${stringPath({ x: rubber.x1, y: rubber.y1 }, { x: rubber.x2, y: rubber.y2 }).d}"/>`;
   svg.innerHTML = out;
   hitsSvg.innerHTML = hits;

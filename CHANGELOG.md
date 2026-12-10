@@ -4,6 +4,14 @@ Versions: a release with bug fixes only raises the last number (0.2.0 → 0.2.1)
 bigger changes raise the middle one (0.2.x → 0.3.0). Each version's section here becomes the
 text of its GitHub release.
 
+## [0.3.1] - 2026-12-10
+
+### Changed
+- **Strings fade only near text now**, gradually (a soft, blurred edge around each line of text)
+  instead of being faint across whole cards. It can be turned off: Settings → Board → "Fade
+  strings where they cross text" (on by default, per device).
+- Settings: "Board grid" is now "Board" (grid and string fading together).
+
 ## [0.3.0] - 2026-12-10
 
 ### New

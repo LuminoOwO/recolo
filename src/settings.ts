@@ -118,12 +118,13 @@ function syncSection(box: HTMLElement, first: SyncStatus): () => void {
   });
 }
 
-/** "Board grid": snapping and/or visible lines (this device; takes effect right away). */
+/** "Board": grid snapping/lines and string fading (this device; takes effect right away). */
 function gridFieldset(): string {
   const g = loadGrid();
   const names: Record<number, string> = { 20: "Small (20)", 40: "Medium (40)", 80: "Large (80)" };
   return `<fieldset>
-        <legend>Board grid</legend>
+        <legend>Board</legend>
+        <div class="field-row"><input type="checkbox" id="s-fade" ${g.fade ? "checked" : ""}/><label for="s-fade">Fade strings where they cross text</label></div>
         <div class="field-row"><input type="checkbox" id="s-grid-snap" ${g.snap ? "checked" : ""}/><label for="s-grid-snap">Snap pins to the grid when dragging (hold Alt to place freely)</label></div>
         <div class="field-row"><input type="checkbox" id="s-grid-show" ${g.show ? "checked" : ""}/><label for="s-grid-show">Show the grid</label></div>
         <div class="field-row"><label for="s-grid-size">Spacing</label>
@@ -135,8 +136,9 @@ function bindGrid(win: HTMLElement) {
     snap: win.querySelector<HTMLInputElement>("#s-grid-snap")!.checked,
     show: win.querySelector<HTMLInputElement>("#s-grid-show")!.checked,
     size: Number(win.querySelector<HTMLSelectElement>("#s-grid-size")!.value),
+    fade: win.querySelector<HTMLInputElement>("#s-fade")!.checked,
   });
-  win.querySelectorAll("#s-grid-snap, #s-grid-show, #s-grid-size").forEach((el) => el.addEventListener("change", () => saveGrid(read())));
+  win.querySelectorAll("#s-fade, #s-grid-snap, #s-grid-show, #s-grid-size").forEach((el) => el.addEventListener("change", () => saveGrid(read())));
 }
 
 /** As the web page of recolo-server: who is logged in, and logging out. */
