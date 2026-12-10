@@ -210,7 +210,7 @@ pub fn describe(name: &str) -> (&'static str, &'static str) {
         ("Linux (Fedora, openSUSE)", "application/x-rpm")
     } else if n.ends_with(".exe") || n.ends_with(".msi") {
         ("Windows", "application/octet-stream")
-    } else if n.ends_with(".tar.gz") || n.ends_with(".tgz") {
+    } else if n.ends_with(".tar.xz") || n.ends_with(".tar.gz") || n.ends_with(".tgz") {
         ("Linux, any distribution (unpack, run install.sh)", "application/gzip")
     } else if n.ends_with(".zip") {
         ("Archive", "application/zip")

@@ -199,6 +199,15 @@ html[data-strings="hidden"] #strings, html[data-strings="hidden"] #tags, html[da
 :root[data-theme="dark"] .polaroid { background: #e9e6df; }
 .polaroid img { display: block; width: 100%; height: auto; min-height: 60px; max-height: 520px; object-fit: cover; background: #ddd; }
 .polaroid.missing img { display: none; }
+/* Animated GIFs (#9): a pause/play button; a paused one shows its still frame (a canvas). */
+.polaroid { position: relative; }
+.pin .polaroid button.gif-btn { position: absolute; right: 16px; top: 16px; min-width: 0; min-height: 0; width: 34px; height: 34px; padding: 0; font-size: 13px; line-height: 1; color: #fff; opacity: 0.85;
+  border-radius: 50% !important; border: 1px solid rgba(0, 0, 0, 0.5) !important; box-shadow: 0 1px 5px rgba(0, 0, 0, 0.45) !important;
+  background: radial-gradient(circle at 35% 30%, rgba(255, 255, 255, 0.45), rgba(30, 90, 160, 0.85) 60%) !important; }
+.pin .polaroid button.gif-btn:hover, .pin .polaroid.gif-paused button.gif-btn { opacity: 1; }
+.pin .polaroid button.gif-btn::before, .pin .polaroid button.gif-btn::after { display: none !important; }
+.polaroid .gif-hidden { display: none; }
+.polaroid .gif-still { display: block; width: 100%; height: auto; max-height: 520px; object-fit: cover; }
 .polaroid.missing::before { content: attr(data-missing); display: flex; align-items: center; justify-content: center; min-height: 150px; padding: 0 16px; text-align: center; font-size: 12px; line-height: 1.4; color: #666;
   background: repeating-linear-gradient(135deg, #ecebe6 0 10px, #e3e1da 10px 20px); border: 1px dashed #b9b6ad; }
 .polaroid figcaption { padding: 6px 2px 9px; text-align: center; font-size: 11.5px; color: #3a3a3a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -409,7 +418,7 @@ html[data-strings="hidden"] #strings, html[data-strings="hidden"] #tags, html[da
 /* Picture viewer */
 #viewer { position: fixed; inset: 0; z-index: 100005; background: rgba(8, 10, 14, 0.92); display: flex; flex-direction: column; }
 #viewer .v-stage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; touch-action: none; cursor: zoom-out; padding: 16px 16px 70px; }
-#viewer img { flex: none; object-fit: contain; transform-origin: center; cursor: grab; box-shadow: 0 8px 40px rgba(0, 0, 0, 0.6); user-select: none; }
+#viewer img, #viewer canvas.v-still { flex: none; object-fit: contain; transform-origin: center; cursor: grab; box-shadow: 0 8px 40px rgba(0, 0, 0, 0.6); user-select: none; }
 #viewer .v-bar { left: 50%; bottom: calc(14px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); max-width: calc(100vw - 20px); }
 #viewer .v-title { color: var(--hud-text); text-shadow: var(--hud-glow); font-size: 12px; padding: 0 8px; max-width: 40vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #viewer .v-title small { opacity: 0.7; margin-left: 6px; }

@@ -38,12 +38,12 @@ sed "s|^Exec=.*|Exec=$bin_dir/recolo-app|" "$here/recolo.desktop" > "$app_dir/re
 command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$app_dir" || true
 command -v gtk-update-icon-cache >/dev/null 2>&1 && gtk-update-icon-cache -q -t "$icon_dir" || true
 
-echo "Installed Recolo (the app, the `recolo` command) and recolo-mcp into $bin_dir."
-case ":$PATH:" in *":$bin_dir:"*) ;; *) echo "Add $bin_dir to your PATH to use \`pin\` in a terminal." ;; esac
+echo "Installed Recolo (the app, the \`recolo\` command) and recolo-mcp into $bin_dir."
+case ":$PATH:" in *":$bin_dir:"*) ;; *) echo "Add $bin_dir to your PATH to use \`recolo\` in a terminal." ;; esac
 echo "Let Claude Code use it:  claude mcp add recolo -- $bin_dir/recolo-mcp"
-if command -v ldd >/dev/null 2>&1 && ldd "$bin_dir/recolo-app" 2>/dev/null | grep -q "not found"; then
+if command -v ldd >/dev/null 2>&1 && ldd "$(readlink -f "$bin_dir/recolo-app")" 2>/dev/null | grep -q "not found"; then
   echo
   echo "⚠ Some system libraries are missing:"
-  ldd "$bin_dir/recolo-app" | grep "not found" | sed 's/^/    /'
+  ldd "$(readlink -f "$bin_dir/recolo-app")" | grep "not found" | sed 's/^/    /'
   echo "  The Chromium build needs GTK 4.14 or newer (Mint 22 / Ubuntu 24.04 have it)."
 fi

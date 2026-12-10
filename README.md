@@ -132,7 +132,7 @@ Running your own `recolo-server`? It offers the latest builds at `/downloads/` t
 Builds are on the [Releases page](https://github.com/LuminoOwO/recolo/releases) (the `dev`
 pre-release is the latest Linux build of `main`); GitHub Actions makes them all:
 
-- **Linux** (`.deb`, `.rpm`, `.tar.gz`; x86_64 and ARM): runs on Chromium, which
+- **Linux** (`.deb`, `.rpm`, `.tar.xz`; x86_64 and ARM): runs on Chromium, which
   brings its own GPU-accelerated engine (WebKitGTK draws without the GPU on
   NVIDIA + X11). Needs GTK 4.14+: Mint 22 / Ubuntu 24.04+, Debian 13+, Fedora 40+.
   The packages include `recolo` and `recolo-mcp`.

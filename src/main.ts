@@ -2,6 +2,7 @@ import "7.css/dist/7.css";
 import "./style.css";
 import * as apiMod from "./api";
 import { api, assetUrlNow, init, inTauri, isVideoPath, onBoardChanged, onFileDrop, onVideoProgress, pinFileUrl, type Settings } from "./api";
+import { freeze, isAnimated, isGifSrc, isPaused, setPaused, unfreeze } from "./gif";
 import { openSettings, syncLine, watchSync } from "./settings";
 import type { Board, BoardSummary, Edge, Kind, Pin } from "./types";
 import { COLORS, FOLDED_H, FOLDED_W, FOLDER_H } from "./types";
@@ -276,7 +277,8 @@ function inner(p: Pin): string {
         <div class="ttl">${esc(p.title || domain(p.url))}</div><div class="sub" title="${esc(p.url)}">${esc(p.url)}</div></div>`;
     case "image": {
       const src = p.asset ? assetUrlNow(b.id, p.asset) : p.url ?? "";
-      return `${pushpin}${claude}<figure class="polaroid" data-missing="${p.asset ? "This picture hasn't arrived yet. It comes from the device that added it." : "This picture can't be loaded right now."}"><img src="${esc(src)}" alt="${esc(p.title || p.asset || "picture")}" draggable="false" loading="lazy"/>
+      const gif = isGifSrc(src) ? `<button class="gif-btn" data-gif hidden title="Pause" aria-label="Pause the GIF">⏸</button>` : "";
+      return `${pushpin}${claude}<figure class="polaroid" data-missing="${p.asset ? "This picture hasn't arrived yet. It comes from the device that added it." : "This picture can't be loaded right now."}"><img src="${esc(src)}" alt="${esc(p.title || p.asset || "picture")}" draggable="false" loading="lazy"/>${gif}
         <figcaption>${esc(p.title || p.asset || domain(p.url))}</figcaption></figure>`;
     }
     case "file":
@@ -1458,6 +1460,13 @@ pinsEl.addEventListener("click", (e) => {
   if (t.closest("[data-ext]")) openExternal(id);
   if (t.closest("[data-convert]")) convertVideo(id, !!t.closest("[data-convert-play]"));
   if (t.closest("[data-settings]")) showSettings();
+  const gifBtn = t.closest<HTMLButtonElement>("[data-gif]");
+  if (gifBtn) {
+    const img = gifBtn.parentElement!.querySelector("img")!;
+    const paused = !gifBtn.parentElement!.classList.contains("gif-paused");
+    gifButton(img, gifBtn, paused);
+    setPaused(S.board!.id, id, paused);
+  }
   const play = t.closest("[data-play]");
   if (play) {
     // Play in the card, with the player's own controls; the card can still be dragged by its title.
@@ -2060,8 +2069,30 @@ document.addEventListener("error", (e) => {
   setTimeout(again, 15_000);
 }, true);
 document.addEventListener("load", (e) => {
-  if (e.target instanceof HTMLImageElement) e.target.parentElement?.classList.remove("missing");
+  if (!(e.target instanceof HTMLImageElement)) return;
+  const img = e.target;
+  img.parentElement?.classList.remove("missing");
+  // Animated GIFs get a pause button; ones the user paused show their still frame again.
+  const btn = img.parentElement?.querySelector<HTMLButtonElement>("[data-gif]");
+  const id = (img.closest(".pin") as HTMLElement | null)?.dataset.id;
+  if (!btn || !id || !S.board) return;
+  const board = S.board.id;
+  isAnimated(img.currentSrc || img.src).then((moving) => {
+    if (!moving || !img.isConnected) return;
+    btn.hidden = false;
+    if (isPaused(board, id)) gifButton(img, btn, true);
+  });
 }, true);
+
+/** Pauses or plays a GIF on the board (the button shows what a click does next). */
+function gifButton(img: HTMLImageElement, btn: HTMLButtonElement, paused: boolean) {
+  if (paused) freeze(img);
+  else unfreeze(img);
+  btn.textContent = paused ? "▶" : "⏸";
+  btn.title = paused ? "Play" : "Pause";
+  btn.setAttribute("aria-label", paused ? "Play the GIF" : "Pause the GIF");
+  img.parentElement?.classList.toggle("gif-paused", paused);
+}
 
 // The sync state as a dot on the ⚙ button (desktop and phone app, when syncing is set up).
 function startSyncDot() {

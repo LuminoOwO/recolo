@@ -3,6 +3,7 @@
 // board's pictures, Esc or a click on the backdrop closes it.
 
 import { esc, h } from "./ui";
+import { isAnimated, isGifSrc } from "./gif";
 
 export interface Picture {
   id: string;
@@ -84,6 +85,7 @@ export function openViewer(pics: Picture[], start: number, onExternal: (id: stri
       <button data-prev title="Previous picture (←)" aria-label="Previous picture">‹</button>
       <span class="v-title"></span>
       <button data-next title="Next picture (→)" aria-label="Next picture">›</button>
+      <button data-gifv hidden title="Pause the GIF" aria-label="Pause the GIF">⏸</button>
       <button data-zoom title="Fit / 100 % (double-click)">Fit</button>
       ${canFull ? `<button data-full title="Fullscreen (F11)" aria-label="Fullscreen">⛶</button>` : ""}
       <button data-ext title="Open in the default picture app">Open in app</button>
@@ -103,10 +105,40 @@ export function openViewer(pics: Picture[], start: number, onExternal: (id: stri
     const k = Math.min(w / img.naturalWidth, hgt / img.naturalHeight);
     img.style.width = `${Math.round(img.naturalWidth * k)}px`;
     img.style.height = `${Math.round(img.naturalHeight * k)}px`;
+    syncStill();
   };
+  // A paused GIF (#9): a canvas with the current frame in the image's place, sized and moved with it.
+  let still: HTMLCanvasElement | null = null;
+  const gifBtn = el.querySelector<HTMLButtonElement>("[data-gifv]")!;
+  const syncStill = () => {
+    if (!still) return;
+    still.style.width = img.style.width;
+    still.style.height = img.style.height;
+    still.style.transform = img.style.transform;
+  };
+  const setGif = (paused: boolean) => {
+    still?.remove();
+    still = null;
+    img.style.display = "";
+    if (paused && img.naturalWidth) {
+      still = document.createElement("canvas");
+      still.className = "v-still";
+      still.width = img.naturalWidth;
+      still.height = img.naturalHeight;
+      still.getContext("2d")?.drawImage(img, 0, 0);
+      img.before(still);
+      img.style.display = "none";
+      syncStill();
+    }
+    gifBtn.textContent = paused ? "▶" : "⏸";
+    gifBtn.title = paused ? "Play the GIF" : "Pause the GIF";
+    gifBtn.setAttribute("aria-label", gifBtn.title);
+  };
+  gifBtn.addEventListener("click", () => setGif(!still));
   addEventListener("resize", size);
   const apply = () => {
     img.style.transform = `translate(${x}px, ${y}px) scale(${z})`;
+    syncStill();
     el.querySelector<HTMLElement>("[data-zoom]")!.textContent = z === 1 ? "Fit" : `${Math.round(z * fitScale() * 100)} %`;
   };
   /** How much the browser scaled the picture down (or up) to fit it in. */
@@ -115,8 +147,12 @@ export function openViewer(pics: Picture[], start: number, onExternal: (id: stri
     i = (n + pics.length) % pics.length;
     z = 1;
     x = y = 0;
+    setGif(false);
+    gifBtn.hidden = true;
     img.src = pics[i].src;
     img.alt = pics[i].title;
+    const shown = i;
+    if (isGifSrc(pics[i].src)) isAnimated(pics[i].src).then((moving) => shown === i && root === el && (gifBtn.hidden = !moving));
     el.querySelector(".v-title")!.innerHTML = `${esc(pics[i].title)} <small>${i + 1} / ${pics.length}</small>`;
     el.querySelectorAll<HTMLElement>("[data-prev], [data-next]").forEach((b) => (b.hidden = pics.length < 2));
     apply();
@@ -223,7 +259,7 @@ export function openViewer(pics: Picture[], start: number, onExternal: (id: stri
     } else {
       lastTap = now;
       // A single click beside the picture closes the viewer (once it's clearly not a double-click).
-      const onImg = e.target === img;
+      const onImg = e.target === img || (!!still && e.target === still);
       if (!onImg) setTimeout(() => lastTap === now && root === el && close(), 360);
     }
   };

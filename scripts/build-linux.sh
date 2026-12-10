@@ -161,16 +161,27 @@ make_tarball() {
   for s in 32 128; do install -m644 "src-tauri/icons/${s}x${s}.png" "$dir/icons/${s}x${s}.png"; done
   install -m644 src-tauri/icons/128x128@2x.png "$dir/icons/256x256.png"
   install -m644 src-tauri/icons/icon.png "$dir/icons/512x512.png"
-  tar -C "$stage" --owner=0 --group=0 -czf "$OUT/$name.tar.gz" "$name"
+  # xz: about a quarter smaller than gzip for the Chromium files (#17).
+  tar -C "$stage" --owner=0 --group=0 -cf - "$name" | xz -T0 -6 > "$OUT/$name.tar.xz"
   rm -rf "$stage"
+}
+
+# Tauri packs the .deb with gzip; xz makes it about a quarter smaller (146 → 109 MB for 0.1.0, #17).
+# dpkg on every supported distribution reads xz.
+repack_deb() {
+  local tmp
+  tmp=$(mktemp -d)
+  dpkg-deb -R "$1" "$tmp/pkg"
+  dpkg-deb --root-owner-group -Zxz -z6 -b "$tmp/pkg" "$2" >/dev/null
+  rm -rf "$tmp"
 }
 
 made=()
 for f in "${formats[@]}"; do
   case "$f" in
-    deb) dest="recolo_${VERSION}_${DEB_ARCH}.deb"; cp "$(pick "$BUNDLE_DIR/deb/*_${VERSION}_*.deb")" "$OUT/$dest"; made+=("$dest") ;;
+    deb) dest="recolo_${VERSION}_${DEB_ARCH}.deb"; repack_deb "$(pick "$BUNDLE_DIR/deb/*_${VERSION}_*.deb")" "$OUT/$dest"; made+=("$dest") ;;
     rpm) dest="recolo-${VERSION}-1.${RPM_ARCH}.rpm"; cp "$(pick "$BUNDLE_DIR/rpm/*-${VERSION}-*.rpm")" "$OUT/$dest"; made+=("$dest") ;;
-    tarball) make_tarball; made+=("recolo-${VERSION}-linux-${ARCH}.tar.gz") ;;
+    tarball) make_tarball; made+=("recolo-${VERSION}-linux-${ARCH}.tar.xz") ;;
     none) ;;
   esac
 done
@@ -182,4 +193,4 @@ echo "✓ Packages in $ROOT/$OUT:"
 for m in "${made[@]}"; do echo "    $m"; done
 echo
 echo "Install:  sudo apt install ./release/recolo_${VERSION}_${DEB_ARCH}.deb"
-echo "      or  tar xzf recolo-${VERSION}-linux-${ARCH}.tar.gz && ./recolo-${VERSION}-linux-${ARCH}/install.sh"
+echo "      or  tar xJf recolo-${VERSION}-linux-${ARCH}.tar.xz && ./recolo-${VERSION}-linux-${ARCH}/install.sh"
