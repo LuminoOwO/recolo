@@ -348,7 +348,10 @@ mod tests {
         std::thread::spawn(move || {
             for req in http.incoming_requests() {
                 let url = req.url().to_string();
-                if url.starts_with("/repos/") {
+                if url.ends_with("/releases/tags/latest") {
+                    // GitHub has no release tagged "latest": the newest one is at /releases/latest.
+                    let _ = req.respond(tiny_http::Response::empty(404));
+                } else if url.starts_with("/repos/") {
                     let _ = req.respond(tiny_http::Response::from_string(release.lock().unwrap().to_string()));
                 } else if let Some(n) = url.strip_prefix("/files/") {
                     hits.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -374,6 +377,8 @@ mod tests {
         let gh = fake_github(release.clone(), files.clone(), hits.clone());
         let asset = |n: &str, size: usize, upd: &str| json!({"name": n, "size": size, "updated_at": upd, "browser_download_url": format!("{gh}/files/{n}")});
         *release.lock().unwrap() = json!({"name": "Dev build", "target_commitish": "45de760abcdef", "assets": [asset("recolo_0.1.0_amd64.deb", deb.len(), "t1"), asset("recolo_0.1.0_android.apk", apk.len(), "t1"), asset("../evil", 1, "t1")]});
+        let latest = Downloads::new(&d.path().join("other"), &gh, "o/r", "latest");
+        assert!(latest.check().is_ok(), "\"latest\" asks for the newest release (/releases/latest)");
         let dl = Arc::new(Downloads::new(d.path(), &gh, "o/r", "dev"));
         assert_eq!(dl.check().unwrap(), 2, "both files fetched, the bad name skipped");
         let store = recolo_core::Store::open(d.path()).unwrap();

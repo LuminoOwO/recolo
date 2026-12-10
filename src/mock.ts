@@ -190,6 +190,8 @@ export async function mock(cmd: string, a: Record<string, any>): Promise<unknown
     case "set_location":
       mockLocation = a.dir;
       return null;
+    case "gif_frames":
+      return -1; // the preview's sample pictures aren't GIFs
     case "sync_status":
       return structuredClone(mockSync);
     case "sync_connect": {

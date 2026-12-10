@@ -211,6 +211,18 @@ struct Info {
     engine: &'static str,
 }
 
+/// How many frames a picture in a board's assets has (GIFs: to show a pause button only on moving
+/// ones; the page can't read pinasset:// files itself). -1: not a GIF.
+#[tauri::command]
+fn gif_frames(app: State<App>, board: String, file: String) -> Res<i32> {
+    Store::check_id(&board).map_err(e)?;
+    if file.is_empty() || file.contains(['/', '\\']) || file.starts_with('.') {
+        return Err("bad file name".into());
+    }
+    let bytes = std::fs::read(app.store.assets_dir(&board).join(&file)).map_err(|x| x.to_string())?;
+    Ok(recolo_core::gif_frames(&bytes).map(|n| n as i32).unwrap_or(-1))
+}
+
 #[tauri::command]
 fn app_info(app: State<App>) -> Info {
     Info { data_dir: app.store.root().display().to_string(), version: env!("CARGO_PKG_VERSION"), engine: engine() }
@@ -640,6 +652,7 @@ pub fn run() {
             open_pin,
             reveal_pin,
             app_info,
+            gif_frames,
             sync_status,
             sync_connect,
             sync_disconnect,

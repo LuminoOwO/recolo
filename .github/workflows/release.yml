@@ -207,7 +207,16 @@ jobs:
           path: dist
           merge-multiple: true
       - run: (cd dist && sha256sum * > SHA256SUMS) && ls -la dist
+      - uses: actions/checkout@v4
+        with:
+          path: src
+      - name: Release notes from CHANGELOG.md
+        run: |
+          V="${GITHUB_REF_NAME#v}"
+          awk -v v="$V" '$0 ~ "^## \\[" v "\\]" {on=1; next} on && /^## \[/ {exit} on' src/CHANGELOG.md > notes.md
+          [ -s notes.md ] || { echo "::error::No section for $V in CHANGELOG.md"; exit 1; }
+          cat notes.md
       - uses: softprops/action-gh-release@v2
         with:
           files: dist/*
-          generate_release_notes: true
+          body_path: notes.md

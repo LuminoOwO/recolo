@@ -1,3 +1,5 @@
+import { api, inTauri, onServer } from "./api";
+
 // Pausing animated GIFs (#9). Browsers can't pause an <img> GIF, so a paused GIF shows a canvas
 // with the frame it was on, in place of the image; playing again shows the image (still looping).
 // GIFs autoplay and loop as before; which ones the user paused is remembered per board + pin.
@@ -28,22 +30,50 @@ export function setPaused(board: string, id: string, paused: boolean) {
   } catch {}
 }
 
+/** How many frames a GIF file holds (its image blocks), read from the bytes. -1: not a GIF we can read. */
+export function gifFrames(b: Uint8Array): number {
+  if (b.length < 13 || String.fromCharCode(b[0], b[1], b[2]) !== "GIF") return -1;
+  let i = 13;
+  if (b[10] & 0x80) i += 3 * 2 ** ((b[10] & 7) + 1); // global colour table
+  const skipBlocks = () => {
+    while (i < b.length && b[i] !== 0) i += b[i] + 1;
+    i++;
+  };
+  let frames = 0;
+  while (i < b.length) {
+    const t = b[i++];
+    if (t === 0x3b) break; // trailer
+    if (t === 0x21) {
+      i++; // extension label, then its sub-blocks
+      skipBlocks();
+    } else if (t === 0x2c) {
+      frames++;
+      const packed = b[i + 8];
+      i += 9;
+      if (packed & 0x80) i += 3 * 2 ** ((packed & 7) + 1); // local colour table
+      i++; // LZW minimum code size
+      skipBlocks();
+    } else return frames || -1;
+    if (frames > 1) return frames; // enough to know
+  }
+  return frames;
+}
+
 const animated = new Map<string, Promise<boolean>>();
-/** Whether a GIF has more than one frame. Where the engine can't tell (no ImageDecoder, or the file
- * can't be read), assume yes: a pause button on a still GIF does no harm. */
-export function isAnimated(src: string): Promise<boolean> {
+/** Whether a GIF has more than one frame. A picture stored in a board (`local`) is read by the app
+ * (the page can't fetch pinasset:// files); others are fetched. If the file can't be read, assume
+ * yes: a pause button on a still GIF does no harm. */
+export function isAnimated(src: string, local?: { board: string; file: string }): Promise<boolean> {
   let p = animated.get(src);
   if (!p) {
     p = (async () => {
-      const Decoder = (window as unknown as { ImageDecoder?: new (init: { data: ArrayBuffer; type: string }) => { tracks: { ready: Promise<void>; selectedTrack: { frameCount: number } | null }; close(): void } }).ImageDecoder;
-      if (!Decoder) return true;
       try {
-        const data = await (await fetch(src)).arrayBuffer();
-        const d = new Decoder({ data, type: "image/gif" });
-        await d.tracks.ready;
-        const frames = d.tracks.selectedTrack?.frameCount ?? 2;
-        d.close();
-        return frames > 1;
+        if (local && inTauri && !onServer) {
+          const n = await api.gifFrames(local.board, local.file);
+          return n < 0 || n > 1;
+        }
+        const n = gifFrames(new Uint8Array(await (await fetch(src)).arrayBuffer()));
+        return n < 0 || n > 1;
       } catch {
         return true;
       }

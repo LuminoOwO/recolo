@@ -438,6 +438,44 @@ fn names(b: &[BoardSummary]) -> String {
 }
 
 /// The picture type from its first bytes.
+/// How many frames a GIF holds (counting stops at 2: enough to know it moves). `None`: not a GIF.
+pub fn gif_frames(b: &[u8]) -> Option<u32> {
+    if b.len() < 13 || &b[..3] != b"GIF" {
+        return None;
+    }
+    let table = |packed: u8| if packed & 0x80 != 0 { 3 * (1usize << ((packed & 7) + 1)) } else { 0 };
+    let mut i = 13 + table(b[10]);
+    let skip_blocks = |i: &mut usize| {
+        while *i < b.len() && b[*i] != 0 {
+            *i += b[*i] as usize + 1;
+        }
+        *i += 1;
+    };
+    let mut frames = 0;
+    while i < b.len() {
+        let t = b[i];
+        i += 1;
+        match t {
+            0x3b => break,
+            0x21 => {
+                i += 1;
+                skip_blocks(&mut i);
+            }
+            0x2c => {
+                frames += 1;
+                if frames > 1 {
+                    return Some(frames);
+                }
+                let packed = *b.get(i + 8)?;
+                i += 9 + table(packed) + 1;
+                skip_blocks(&mut i);
+            }
+            _ => break,
+        }
+    }
+    Some(frames)
+}
+
 pub fn picture_ext(b: &[u8]) -> Option<&'static str> {
     if b.starts_with(&[0x89, b'P', b'N', b'G']) {
         Some("png")
@@ -731,6 +769,18 @@ mod tests {
         assert_eq!(Store::chosen_location(), Some(PathBuf::from("/somewhere/else")));
         Store::set_location(None).unwrap();
         assert_eq!(Store::chosen_location(), None);
+    }
+
+    #[test]
+    fn counts_gif_frames() {
+        // A 1×1 GIF with one image, and the same with a second image block.
+        let one: &[u8] = b"GIF89a\x01\x00\x01\x00\x80\x00\x00\x00\x00\x00\xff\xff\xff\x21\xf9\x04\x00\x00\x00\x00\x00\x2c\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02\x44\x01\x00\x3b";
+        assert_eq!(gif_frames(one), Some(1));
+        let mut two = one[..one.len() - 1].to_vec();
+        two.extend_from_slice(&one[19..one.len() - 1]);
+        two.push(0x3b);
+        assert_eq!(gif_frames(&two), Some(2));
+        assert_eq!(gif_frames(b"\x89PNG\r\n\x1a\n"), None);
     }
 
     #[test]

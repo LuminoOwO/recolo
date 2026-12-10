@@ -121,12 +121,13 @@ from the public one (an unusual proxy), set `RECOLO_PUBLIC_URL=https://recolo.ex
 
 ### Get the apps from your server
 
-The server mirrors the app builds (the `dev` pre-release of this repository) and offers them at
+The server mirrors the app builds (the newest release of this repository) and offers them at
 **`/downloads/`**, e.g. `https://recolo.example.com/downloads/` or, at home and fastest,
 `http://<server's LAN address>:8790/downloads/`. No login needed (they're public builds). It
 checks GitHub every 30 minutes; a new build appears once it's fully downloaded. Settings:
-`RECOLO_DOWNLOADS=off` switches it off, `RECOLO_RELEASES_REPO` / `RECOLO_RELEASES_TAG`
-pick another repository or release. The files are kept in `<data>/.server/downloads`.
+`RECOLO_DOWNLOADS=off` switches it off, `RECOLO_RELEASES_REPO` picks another repository and
+`RECOLO_RELEASES_TAG` a release by its tag (default `latest`, the newest release; `dev` for
+the development builds). The files are kept in `<data>/.server/downloads`.
 
 ## 5. Reach it from anywhere (HTTPS)
 

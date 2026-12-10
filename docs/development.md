@@ -165,6 +165,18 @@ which lives in `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.tom
 Android signing: without the secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`,
 `ANDROID_KEY_ALIAS` (and `ANDROID_KEY_PASSWORD`), each APK gets a one-off key.
 
+## Versions and releases
+
+- Bug fixes only: raise the last number (0.2.0 → 0.2.1). New features or bigger changes: raise the
+  middle one (0.2.x → 0.3.0). The version lives in `package.json`, `src-tauri/tauri.conf.json`,
+  `src-tauri/Cargo.toml` and the workspace `Cargo.toml` (change all four; refresh the lock files and
+  `src-tauri/chromium/Cargo.lock`). Android's version code follows from it.
+- Write the changes into `CHANGELOG.md` under `## [x.y.z] - date`; that section becomes the text of
+  the GitHub release.
+- Tag `vx.y.z` on `main` and push the tag: "Release builds" builds everything and publishes the
+  release. `recolo-server`'s `/downloads/` follows the newest release. The `dev` pre-release holds
+  builds between releases.
+
 ## Known limits
 
 - The Chromium (CEF) build has no H.264/AAC, so many `.mp4` files only play after conversion

@@ -247,6 +247,7 @@ html[data-strings="hidden"] #strings, html[data-strings="hidden"] #tags, html[da
 .hud-br { bottom: 14px; right: 14px; }
 .hud-br button { min-width: 28px; justify-content: center; padding: 0 6px; }
 #z-level { min-width: 52px; }
+:root[data-theme="dark"] #z-fit svg path { stroke: #9cc9f2; }
 #board-name { margin: 0 6px 0 6px; font: 600 15px "Segoe UI", "Noto Sans", sans-serif; color: var(--hud-text); text-shadow: var(--hud-glow); cursor: text; max-width: 40vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #tray-count { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; font-size: 11px; line-height: 18px; color: #fff; background: radial-gradient(circle at 35% 30%, #ffc6a8, #e8662a 55%, #8a2e08); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4); }
 #b-tray { animation: pulse 2.4s ease-in-out infinite; }
@@ -333,18 +334,23 @@ html[data-strings="hidden"] #strings, html[data-strings="hidden"] #tags, html[da
   .hud-tr button { padding: 0 7px; }
 }
 @media (max-width: 560px) {
+  :root { --hb: 40px; }
   .hud-tl { top: calc(8px + env(safe-area-inset-top, 0px)); left: 8px; right: 8px; }
   .hud-tr { top: auto; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); left: 8px; right: auto; flex-wrap: wrap; max-width: calc(100vw - 24px - var(--br-w, 96px)); }
   .hud-br { bottom: calc(8px + env(safe-area-inset-bottom, 0px)); right: 8px; height: var(--tr-h, auto); align-items: stretch; }
   .hud-br .seg { display: flex; }
-  .hud-br button { height: auto; }
-  .hud-tr button { padding: 0 7px; }
+  /* Every toolbar button is the same square, big enough to tap: 40 px, 34 px on narrow phones so the
+     bottom row still fits in one line. */
+  .hud button { width: var(--hb); min-width: var(--hb); height: var(--hb); min-height: var(--hb); padding: 0; justify-content: center; }
+  .hud button svg { width: 18px; height: 18px; }
+  #b-tray { position: relative; }
+  #b-tray span { display: none; }
+  #b-tray #tray-count { position: absolute; top: -6px; right: -6px; min-width: 16px; height: 16px; padding: 0 4px; font-size: 10px; line-height: 16px; }
   /* Phones pinch to zoom: keep "show everything" and one strings button (the current mode; tap cycles). */
   #z-level, #z-in, #z-out { display: none; }
   .seg { margin-right: 0; }
   .seg button:not([aria-pressed="true"]) { display: none; }
   .seg button[aria-pressed="true"] { border-radius: 3px; }
-  .hud button { min-height: 34px; }
   #b-boards span { display: none; }
   #board-name { max-width: none; flex: 1; }
   .pb-panel { top: 54px; left: 10px !important; right: 10px !important; width: auto; }
@@ -423,6 +429,7 @@ html[data-strings="hidden"] #strings, html[data-strings="hidden"] #tags, html[da
 #viewer .v-title { color: var(--hud-text); text-shadow: var(--hud-glow); font-size: 12px; padding: 0 8px; max-width: 40vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #viewer .v-title small { opacity: 0.7; margin-left: 6px; }
 #viewer .v-bar button { min-width: 0; padding: 0 10px; }
+@media (max-width: 399px) { :root { --hb: 34px; } }
 @media (max-width: 560px) { #viewer [data-ext], #viewer [data-zoom] { display: none; } #viewer .v-title { max-width: 46vw; } }
 
 /* Menu rows: icon in the Windows 7 gutter, label after the line. */
@@ -442,6 +449,12 @@ html[data-strings="hidden"] #strings, html[data-strings="hidden"] #tags, html[da
 
 /* 7.css pulses every focused button forever; on Windows 7 only a dialog's default button did that. */
 button:focus, button.focused, [role="button"]:focus { animation: none !important; }
+/* Touch screens keep the last tapped element "hovered": no hover look there, or a tapped button
+   looks pressed until the next tap somewhere else. */
+@media (hover: none) {
+  button:not(:disabled):not([aria-pressed="true"]):not([aria-expanded="true"]):hover { border-color: var(--w7-el-bd); }
+  button:not(:disabled):not([aria-pressed="true"]):not([aria-expanded="true"]):hover::before { opacity: 0; }
+}
 .pb-dialog button.default { animation: pulse-anim 1s ease infinite alternate !important; }
 button:focus-visible { outline: none; box-shadow: inset 0 0 0 1px #34deffdd, var(--w7-el-sd); }
 

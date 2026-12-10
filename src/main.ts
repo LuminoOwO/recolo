@@ -381,7 +381,30 @@ function stringPath(a: { x: number; y: number }, b: { x: number; y: number }, tr
     return l > trim * 2 ? { x: p.x + ((mx - p.x) / l) * trim, y: p.y + ((my - p.y) / l) * trim } : p;
   };
   const s = trim ? toward(a) : a, e = trim ? toward(b) : b;
-  return { d: `M${s.x},${s.y} Q${mx},${my} ${e.x},${e.y}`, mid: { x: (a.x + 2 * mx + b.x) / 4, y: (a.y + 2 * my + b.y) / 4 } };
+  // at(t): a point on the string (a quadratic curve; t = 0.5 is the middle).
+  const at = (t: number) => ({ x: (1 - t) ** 2 * a.x + 2 * (1 - t) * t * mx + t * t * b.x, y: (1 - t) ** 2 * a.y + 2 * (1 - t) * t * my + t * t * b.y });
+  return { d: `M${s.x},${s.y} Q${mx},${my} ${e.x},${e.y}`, mid: at(0.5), at };
+}
+
+type Box = { x: number; y: number; w: number; h: number };
+const overlap = (p: Box, q: Box) => Math.max(0, Math.min(p.x + p.w, q.x + q.w) - Math.max(p.x, q.x)) * Math.max(0, Math.min(p.y + p.h, q.y + q.h) - Math.max(p.y, q.y));
+
+/** Where a string's label goes: the middle if it's free, else the free spot along the string nearest
+ * to the middle, so it sits in the space between cards instead of on top of one. Nothing free: the
+ * spot that covers the least. */
+function labelSpot(at: (t: number) => { x: number; y: number }, w: number, h: number, obstacles: Box[]): { x: number; y: number } {
+  let best = at(0.5), bestCover = Infinity;
+  for (const t of [0.5, 0.42, 0.58, 0.34, 0.66, 0.26, 0.74, 0.18, 0.82]) {
+    const p = at(t);
+    const box = { x: p.x - w / 2, y: p.y - h / 2, w, h };
+    const cover = obstacles.reduce((sum, o) => sum + overlap(box, o), 0);
+    if (cover === 0) return p;
+    if (cover < bestCover) {
+      best = p;
+      bestCover = cover;
+    }
+  }
+  return best;
 }
 
 // ---------- strings on top / behind / hidden ----------
@@ -420,9 +443,12 @@ function drawStrings() {
     groups.set(key, g);
   }
   let out = "", tags = "", hits = "";
+  // Labels keep off the cards (open folder windows don't count: strings inside them cross them anyway)
+  // and off each other.
+  const obstacles: Box[] = b.pins.filter((p) => !p.inbox && !hidden(p) && !(p.kind === "folder" && !p.folded)).map(rect);
   for (const g of groups.values()) {
     // On top of the cards the string stops at the pushpin's rim, so it looks tied around the pin.
-    const { d, mid } = stringPath(g.a, g.b, stringMode === "top" ? 8 : 0);
+    const { d, at } = stringPath(g.a, g.b, stringMode === "top" ? 8 : 0);
     const sel = g.edges.some((e) => e.id === S.edge);
     const ids = g.edges.map((e) => e.id).join(" ");
     hits += `<path class="hit" d="${d}" data-edges="${ids}"/>`;
@@ -431,7 +457,9 @@ function drawStrings() {
     const text = labels.length ? labels.join(", ") : g.edges.length > 1 ? `×${g.edges.length}` : "";
     if (text) {
       const w = Math.min(220, text.length * 7 + 18);
-      tags += `<g class="tag" data-edges="${ids}" transform="translate(${mid.x - w / 2},${mid.y - 11})"><rect width="${w}" height="22" rx="11"/><text x="${w / 2}" y="15">${esc(text)}</text></g>`;
+      const spot = labelSpot(at, w, 22, obstacles);
+      obstacles.push({ x: spot.x - w / 2, y: spot.y - 11, w, h: 22 });
+      tags += `<g class="tag" data-edges="${ids}" transform="translate(${spot.x - w / 2},${spot.y - 11})"><rect width="${w}" height="22" rx="11"/><text x="${w / 2}" y="15">${esc(text)}</text></g>`;
     }
   }
   if (rubber) out += `<path class="string rubber" d="${stringPath({ x: rubber.x1, y: rubber.y1 }, { x: rubber.x2, y: rubber.y2 }).d}"/>`;
@@ -830,7 +858,7 @@ function viewPicture(id: string) {
   const pics = b.pins
     .filter((p) => p.kind === "image" && !p.inbox && !hidden(p))
     .sort((a, c) => a.y - c.y || a.x - c.x)
-    .map((p) => ({ id: p.id, src: p.asset ? assetUrlNow(b.id, p.asset) : p.url ?? "", title: p.title || p.asset || domain(p.url) || "Picture" }));
+    .map((p) => ({ id: p.id, src: p.asset ? assetUrlNow(b.id, p.asset) : p.url ?? "", title: p.title || p.asset || domain(p.url) || "Picture", local: p.asset ? { board: b.id, file: p.asset } : undefined }));
   openViewer(pics, pics.findIndex((p) => p.id === id), openExternal, (last) => {
     // Back on the board, the picture you ended on is selected.
     if (byId(last)) select([last]);
@@ -1046,6 +1074,14 @@ function interactive(t: EventTarget | null) {
 
 plane.addEventListener("pointerdown", (e) => {
   closeMenu();
+  // The first finger of a new touch (or any mouse press): no other finger can be down, so anything
+  // still in the list is a finger whose "lifted" never arrived (Android: a system gesture or an app
+  // switch mid-pinch). Left there, every later touch counted as a pinch with a phantom finger and
+  // zooming stayed broken until a restart.
+  if (e.isPrimary) {
+    pointers.clear();
+    pinch = null;
+  }
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (pointers.size === 2) {
     // Two fingers: pinch to zoom (and stop whatever one finger started).
@@ -1059,7 +1095,7 @@ plane.addEventListener("pointerdown", (e) => {
   if (e.button === 1 || (spaceDown && e.button === 0)) {
     e.preventDefault(); // (this also cancels the mousedown event that would follow)
     if (e.button === 1) middlePressed = true;
-    plane.setPointerCapture(e.pointerId);
+    capture(e.pointerId);
     drag = { kind: "pan", sx: e.clientX, sy: e.clientY, vx: S.view.x, vy: S.view.y };
     return;
   }
@@ -1074,7 +1110,7 @@ plane.addEventListener("pointerdown", (e) => {
   }
   const pinEl = t.closest?.(".pin") as HTMLElement | null;
   const id = pinEl?.dataset.id;
-  plane.setPointerCapture(e.pointerId);
+  capture(e.pointerId);
   if (id && S.connect) {
     connectClick(id);
     return;
@@ -1302,6 +1338,21 @@ plane.addEventListener("pointerup", async (e) => {
       select(ids, d.add);
       break;
     }
+  }
+});
+
+/** Keeps a pointer's events coming to the board (fails quietly for a pointer the browser no longer has). */
+function capture(id: number) {
+  try {
+    plane.setPointerCapture(id);
+  } catch {}
+}
+
+// Going to the background mid-touch: the fingers' "lifted" may never come.
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    pointers.clear();
+    pinch = null;
   }
 });
 
@@ -2025,7 +2076,19 @@ document.querySelectorAll<HTMLElement>("[data-sm]").forEach((b) =>
   ),
 );
 $("b-settings").addEventListener("click", () => showSettings());
-// Phones: theme + settings sit in the top bar's right corner; the bottom toolbar and the
+// A button clicked or tapped (not reached with the keyboard) gives up the focus right away: 7.css
+// draws a focused button in the highlight colour, so a toolbar button looked pressed until something
+// else took the focus (e.g. the String button after tying strings). Keyboard users keep the focus.
+document.addEventListener(
+  "click",
+  (e) => {
+    const b = (e.target as Element | null)?.closest?.("button");
+    if (b && e.detail > 0 && b.closest(".hud, .pin, #viewer .v-bar")) b.blur();
+  },
+  true,
+);
+
+// Phones: From Claude, theme + settings sit in the top bar's right corner; the bottom toolbar and the
 // strings/fit group next to it keep the same height.
 const touchUi = () => matchMedia("(pointer: coarse)").matches;
 {
@@ -2033,7 +2096,7 @@ const touchUi = () => matchMedia("(pointer: coarse)").matches;
   const tl = document.querySelector<HTMLElement>(".hud-tl")!, tr = document.querySelector<HTMLElement>(".hud-tr")!, br = document.querySelector<HTMLElement>(".hud-br")!;
   const place = () => {
     const into = phone.matches ? tl : tr;
-    into.append($("b-theme"), $("b-settings"));
+    into.append($("b-tray"), $("b-theme"), $("b-settings"));
     sizes();
   };
   const sizes = () => {
@@ -2077,7 +2140,8 @@ document.addEventListener("load", (e) => {
   const id = (img.closest(".pin") as HTMLElement | null)?.dataset.id;
   if (!btn || !id || !S.board) return;
   const board = S.board.id;
-  isAnimated(img.currentSrc || img.src).then((moving) => {
+  const asset = byId(id)?.asset;
+  isAnimated(img.currentSrc || img.src, asset ? { board, file: asset } : undefined).then((moving) => {
     if (!moving || !img.isConnected) return;
     btn.hidden = false;
     if (isPaused(board, id)) gifButton(img, btn, true);

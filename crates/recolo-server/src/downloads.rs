@@ -1,10 +1,10 @@
 //! The apps to download, from your own server: the server mirrors the files of a GitHub release
-//! (by default the `dev` pre-release of LuminoOwO/recolo) into `<data>/.server/downloads`
+//! (by default the newest real release of LuminoOwO/recolo) into `<data>/.server/downloads`
 //! and serves them at /downloads/. Devices at home then download over the LAN, independent of
 //! how fast GitHub is.
 //!
 //! Settings (environment): RECOLO_DOWNLOADS=off to switch it off, RECOLO_RELEASES_REPO
-//! (owner/name), RECOLO_RELEASES_TAG (default `dev`).
+//! (owner/name), RECOLO_RELEASES_TAG (default `latest`: the newest release; or a tag such as `dev`).
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -62,7 +62,7 @@ impl Downloads {
             return None;
         }
         let repo = recolo_core::env("RELEASES_REPO").filter(|r| !r.trim().is_empty()).unwrap_or_else(|| "LuminoOwO/recolo".into());
-        let tag = recolo_core::env("RELEASES_TAG").filter(|r| !r.trim().is_empty()).unwrap_or_else(|| "dev".into());
+        let tag = recolo_core::env("RELEASES_TAG").filter(|r| !r.trim().is_empty()).unwrap_or_else(|| "latest".into());
         let api = recolo_core::env("RELEASES_API").filter(|r| !r.trim().is_empty()).unwrap_or_else(|| "https://api.github.com".into());
         Some(Arc::new(Downloads::new(data, &api, repo.trim(), tag.trim())))
     }
@@ -115,7 +115,12 @@ impl Downloads {
     }
 
     fn check_inner(&self) -> Result<usize, String> {
-        let url = format!("{}/repos/{}/releases/tags/{}", self.api, self.repo, self.tag);
+        // "latest": the newest real release (GitHub leaves pre-releases out); else a release by its tag.
+        let url = if self.tag == "latest" {
+            format!("{}/repos/{}/releases/latest", self.api, self.repo)
+        } else {
+            format!("{}/repos/{}/releases/tags/{}", self.api, self.repo, self.tag)
+        };
         let mut r = self.agent.get(&url).header("Accept", "application/vnd.github+json").call().map_err(|e| format!("can't reach GitHub: {e}"))?;
         let code = r.status().as_u16();
         let body = r.body_mut().with_config().limit(4 << 20).read_to_vec().map_err(|e| e.to_string())?;

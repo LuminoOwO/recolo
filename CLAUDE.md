@@ -17,4 +17,5 @@ Read `docs/development.md` first: layout, data model, building and the reasons b
 - Checks before pushing: `cargo test --workspace`, `cargo test --manifest-path src-tauri/Cargo.toml`,
   `npm run build`. CI builds: push a `build-check/<name>` branch or run "Release builds".
 - Versions must match in package.json, src-tauri/tauri.conf.json, src-tauri/Cargo.toml and
-  the workspace Cargo.toml.
+  the workspace Cargo.toml. Bug fixes → x.y.Z+1, features → x.Y+1.0; note changes in CHANGELOG.md
+  and tag vX.Y.Z to release (see docs/development.md, "Versions and releases").

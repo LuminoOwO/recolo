@@ -158,6 +158,8 @@ export const api = {
   videoConvert: (board: string, id: string) => call<void>("video_convert", { board, id }),
   videoCacheClear: () => call<number>("video_cache_clear"),
   videoCacheOpen: () => call<void>("video_cache_open"),
+  /** Frames of a GIF stored in a board's assets (-1: not a GIF). */
+  gifFrames: (board: string, file: string) => call<number>("gif_frames", { board, file }),
   syncStatus: () => call<SyncStatus>("sync_status"),
   /** Checks the address + token with the server, then keeps this device in sync with it. */
   syncConnect: (server: string, token: string) => call<SyncStatus>("sync_connect", { server, token }),

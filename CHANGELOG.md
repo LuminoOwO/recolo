@@ -1,0 +1,45 @@
+# Changelog
+
+Versions: a release with bug fixes only raises the last number (0.2.0 → 0.2.1); new features or
+bigger changes raise the middle one (0.2.x → 0.3.0). Each version's section here becomes the
+text of its GitHub release.
+
+## [0.2.0] - 2026-12-10
+
+**Pinboard is now called Recolo** (Latin *recolere*: to go over again, to call to mind).
+
+### New
+- **Your own server** (`recolo-server`, a Podman/Docker container): keeps all boards and syncs the
+  desktop and Android apps (Settings → Sync with your server), also after being offline; any
+  browser can open the boards as a web page; one token per device.
+- **claude.ai connector:** add `https://<your server>/mcp` as a custom connector (OAuth), so
+  Claude on the web, the phone and the desktop app can use the boards you share with AI.
+- **Apps to download from your own server** at `/downloads/` (fast at home).
+- **Pause GIFs:** animated GIFs get a pause/play button on the board and in the picture viewer.
+- Pins inside a folder that waits in the From Claude tray now wait with it.
+- Pictures that haven't arrived yet show a placeholder and appear by themselves.
+- Phones: theme, settings and the From Claude tray sit in the top bar; the AI button moved into
+  the Boards panel.
+- Android: the desktop icon and a permanent signing key (later versions install over this one).
+- Smaller Linux packages (xz: the .deb went from 139 to 103 MB).
+
+### Fixed
+- Toolbar buttons (e.g. String) looked pressed after use until something else was clicked.
+- Phone toolbar buttons had different sizes; now all are the same square.
+- Zooming on Android could break until a restart (a finger lifted during a system gesture was
+  never forgotten).
+- String labels sat on top of cards; they now use the space between them.
+- Board contents in open folders stayed blurry after zooming in (re-drawn when zooming stops).
+- Big photos from the phone didn't always reach the server; cut-off uploads are refused and sent again.
+- A removed device token kept working until the server restarted.
+
+### Upgrading from Pinboard
+- Linux: `sudo apt install ./recolo_0.2.0_amd64.deb` replaces the old package; boards, settings
+  and the sync connection are taken over on the first start.
+- Android: a new app id, so uninstall Pinboard once, install Recolo and connect sync again.
+- Server: the image is `ghcr.io/luminoowo/recolo-server:latest` (the old name still works for now).
+
+## [0.1.0] - 2026-12-04
+
+First version (as "Pinboard"): the cork board with notes, links, pictures, files, folders and
+strings, undo/redo, the `pin` command and the MCP server for AI assistants.

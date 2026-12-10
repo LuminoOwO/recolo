@@ -9,6 +9,8 @@ export interface Picture {
   id: string;
   src: string;
   title: string;
+  /** A picture stored in a board (the app reads those itself, e.g. to count a GIF's frames). */
+  local?: { board: string; file: string };
 }
 
 let root: HTMLElement | null = null;
@@ -152,7 +154,7 @@ export function openViewer(pics: Picture[], start: number, onExternal: (id: stri
     img.src = pics[i].src;
     img.alt = pics[i].title;
     const shown = i;
-    if (isGifSrc(pics[i].src)) isAnimated(pics[i].src).then((moving) => shown === i && root === el && (gifBtn.hidden = !moving));
+    if (isGifSrc(pics[i].src)) isAnimated(pics[i].src, pics[i].local).then((moving) => shown === i && root === el && (gifBtn.hidden = !moving));
     el.querySelector(".v-title")!.innerHTML = `${esc(pics[i].title)} <small>${i + 1} / ${pics.length}</small>`;
     el.querySelectorAll<HTMLElement>("[data-prev], [data-next]").forEach((b) => (b.hidden = pics.length < 2));
     apply();
