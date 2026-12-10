@@ -2,8 +2,10 @@ use recolo_core::{AiRule, Board, Kind, NewPin, Pin, PinPatch, Store};
 use serde_json::{json, Map, Value};
 use std::path::Path;
 
-pub const INSTRUCTIONS: &str = "The user's Recolo boards: boards of pins (notes, links, images, files, dirs) that can sit in \
-folders and be connected with lines. Read with list_boards / get_board / search_pins before changing things. \
+pub const INSTRUCTIONS: &str = "Recolo is the user's pinboard app (formerly called Pinboard): a virtual cork board for remembering \
+projects and their key facts, planning, keeping track of things, and everyday life. When the user talks about their \
+pinboard, cork board, boards, pins, Recolo or the \"From Claude\" tray, they mean this. \
+Boards hold pins (notes, links, images, files, dirs) that can sit in folders and be connected with lines (strings). Read with list_boards / get_board / search_pins before changing things. \
 Pins you add wait in the board's \"From Claude\" tray for the user to place, unless you pass x/y or a folder \
 (or place_on_board: true). Refer to pins by id (p12) or by their title. Leave the user's layout alone unless asked. \
 Only boards the user shared with AI are visible; pins marked read_only can be read but not changed, moved, removed \
@@ -57,7 +59,7 @@ pub fn list_as(local_files: bool) -> Vec<Value> {
 
 fn list_all() -> Vec<Value> {
     vec![
-        tool("list_boards", "List boards", "All boards with pin counts and how many of Claude's pins wait in each tray.", json!({}), &[], true),
+        tool("list_boards", "List boards", "All of the user's Recolo boards (their pinboard) with pin counts and how many of Claude's pins wait in each tray.", json!({}), &[], true),
         tool(
             "get_board",
             "Read a board",
