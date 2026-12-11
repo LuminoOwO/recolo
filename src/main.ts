@@ -75,9 +75,7 @@ app.innerHTML = `
   <button id="z-in" title="Zoom in" aria-label="Zoom in">+</button>
   <button id="z-fit" title="Show everything" aria-label="Show everything">${icons.fit}</button>
 </div>
-<div class="hud hud-bl">
-  <button id="b-trash" title="Trash: removed pins, to put back (T). Drag pins here to remove them." aria-label="Trash">${icons.trash}<span>Trash</span><b id="trash-count" hidden></b></button>
-</div>
+<div id="trash" role="button" tabindex="0" aria-label="Trash" title="Trash (T): drag pins here to remove them; click to put them back"><span class="bin"></span><span class="bin-label">Trash</span></div>
 <div id="empty" class="hud" hidden><div><b>An empty board</b>Press <b style="display:inline;font-size:inherit">N</b> for a note, paste a link or picture, drop files here, or right-click the cork.</div></div>
 <div id="drop-hint" hidden><div>Drop to pin here</div></div>
 <input id="file-image" type="file" accept="image/*" multiple hidden />
@@ -953,16 +951,57 @@ let trashWin: HTMLElement | null = null;
 
 /** Whether the screen point is over the trash can. */
 function onTrash(x: number, y: number): boolean {
-  const r = $("b-trash").getBoundingClientRect();
-  return r.width > 0 && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+  const r = $("trash").querySelector(".bin")!.getBoundingClientRect();
+  return r.width > 0 && x >= r.left - 6 && x <= r.right + 6 && y >= r.top - 6 && y <= r.bottom + 6;
 }
 
+/** The small icon for a pin's kind (what lies in the bin). */
+function kindIcon(p?: Pin): string {
+  if (!p) return "";
+  if (p.kind === "file" && isVideoPath(p.path)) return icons.video;
+  return ({ note: icons.note, link: icons.link, image: icons.image, file: icons.file, dir: icons.dir, folder: icons.dir } as Record<string, string>)[p.kind] ?? icons.note;
+}
+
+/** The trash can, drawn like a desktop icon: a see-through bin with the last removed thing in it. */
+function binSvg(last?: Pin): string {
+  const stuff = last
+    ? `<g class="bin-stuff">${kindIcon(last).replace("<svg ", '<svg x="17" y="2" width="30" height="30" ')}</g>`
+    : "";
+  return `<svg viewBox="0 0 64 64" aria-hidden="true"><defs>
+<linearGradient id="bin-front" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#dfe9f3" stop-opacity=".75"/><stop offset=".35" stop-color="#ffffff" stop-opacity=".45"/><stop offset=".7" stop-color="#c3d3e3" stop-opacity=".55"/><stop offset="1" stop-color="#8ea4ba" stop-opacity=".8"/></linearGradient>
+<linearGradient id="bin-back" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7f93a8" stop-opacity=".55"/><stop offset="1" stop-color="#4c5f73" stop-opacity=".7"/></linearGradient></defs>
+<ellipse cx="32" cy="60" rx="17" ry="2.6" fill="#000" opacity=".28"/>
+<path d="M9 15 L15 57 Q32 62 49 57 L55 15 Z" fill="url(#bin-back)"/>
+${stuff}
+<path d="M9 15 Q32 21 55 15 L49 57 Q32 62 15 57 Z" fill="url(#bin-front)" stroke="#55687c" stroke-width="1.2" stroke-linejoin="round"/>
+<path d="M20 24 L22.5 55 M32 25.5 L32 58 M44 24 L41.5 55" stroke="#ffffff" stroke-opacity=".55" stroke-width="1.6" fill="none"/>
+<path d="M20 24 L22.5 55 M32 25.5 L32 58 M44 24 L41.5 55" stroke="#55687c" stroke-opacity=".35" stroke-width=".7" fill="none" transform="translate(1 0)"/>
+<ellipse cx="32" cy="15" rx="23" ry="4.2" fill="none" stroke="#55687c" stroke-width="1.6"/>
+<ellipse cx="32" cy="15" rx="21.5" ry="3" fill="none" stroke="#ffffff" stroke-opacity=".8" stroke-width="1"/>
+<path d="M13 20 Q15 40 18 54" stroke="#fff" stroke-opacity=".7" stroke-width="2.2" fill="none" stroke-linecap="round"/></svg>`;
+}
+
+let trashLast: string | null = null;
 function updateTrash() {
-  const n = S.board?.trash?.length ?? 0;
-  const c = $("trash-count");
-  c.hidden = !n;
-  c.textContent = n > 99 ? "99+" : String(n);
-  $("b-trash").classList.toggle("full", !!n);
+  const trash = S.board?.trash ?? [];
+  const last = trash[trash.length - 1];
+  const el = $("trash");
+  el.title = trash.length
+    ? `Trash (T): ${trash.length} removal${trash.length === 1 ? "" : "s"}, click to put them back; drag pins here to remove them`
+    : "Trash (T): empty; drag pins here to remove them";
+  el.classList.toggle("full", !!last);
+  el.dataset.kind = last?.pins[0]?.kind ?? "";
+  const key = last ? `${S.board!.id}/${last.id}` : "";
+  if (key !== trashLast) {
+    el.querySelector(".bin")!.innerHTML = binSvg(last?.pins[0]);
+    // Something new went in: it drops into the bin.
+    if (last && trashLast && trashLast.split("/")[0] === S.board!.id) {
+      el.classList.remove("dropped");
+      void el.offsetWidth;
+      el.classList.add("dropped");
+    }
+    trashLast = key;
+  }
   if (trashWin?.isConnected) renderTrash();
 }
 
@@ -989,7 +1028,7 @@ function renderTrash() {
         .map((t) => {
           const first = t.pins[0];
           const more = t.pins.length > 1 ? ` <span class="t-more">+ ${t.pins.length - 1} more</span>` : "";
-          const icon = first?.kind === "folder" ? icons.newFolder : (icons as Record<string, string>)[first?.kind === "dir" ? "dir" : first?.kind ?? "note"] ?? icons.note;
+          const icon = kindIcon(first);
           const who = t.by ? WHO[t.by] ?? `on ${t.by}` : "";
           return `<li data-t="${t.id}"><span class="t-icon">${icon}</span><span class="t-what"><b>${esc(label(first))}</b>${more}<small>${esc(ago(t.at))}${who ? ` · ${esc(who)}` : ""}</small></span>` +
             `<button data-restore>Put back</button><button data-purge title="Delete for good">Delete</button></li>`;
@@ -1488,7 +1527,7 @@ plane.addEventListener("pointermove", (e) => {
         }
       }
       const overTrash = onTrash(e.clientX, e.clientY);
-      $("b-trash").classList.toggle("drop-target", overTrash);
+      $("trash").classList.toggle("drop-target", overTrash);
       if (overTrash) pinsEl.querySelectorAll(".drop-target").forEach((x) => x.classList.remove("drop-target"));
       else highlightDrop(e.clientX, e.clientY, drag.id);
       drawStrings();
@@ -1613,7 +1652,7 @@ plane.addEventListener("pointerup", async (e) => {
       }
       // Dropped on the trash can: removed (they keep the spot they had before the drag).
       if (onTrash(e.clientX, e.clientY)) {
-        $("b-trash").classList.remove("drop-target");
+        $("trash").classList.remove("drop-target");
         showGuides([]);
         for (const [id, s] of d.start) {
           const p = byId(id);
@@ -1710,7 +1749,7 @@ plane.addEventListener("pointercancel", (e) => {
   rubber = null;
   marquee.hidden = true;
   showGuides([]);
-  $("b-trash").classList.remove("drop-target");
+  $("trash").classList.remove("drop-target");
   clearTimeout(longPress);
 });
 
@@ -2535,10 +2574,6 @@ const touchUi = () => matchMedia("(pointer: coarse)").matches;
   const place = () => {
     const into = phone.matches ? tl : tr;
     // Phones: the trash can joins the top bar too (the bottom left holds the toolbar there).
-    const bl = document.querySelector<HTMLElement>(".hud-bl")!;
-    if (phone.matches) tl.append($("b-trash"));
-    else bl.append($("b-trash"));
-    bl.style.display = phone.matches ? "none" : "";
     into.append($("b-tray"), $("b-theme"), $("b-settings"));
     sizes();
   };
@@ -2631,7 +2666,13 @@ $("b-path").addEventListener("click", () => addPath());
 $("b-folder").addEventListener("click", newFolder);
 $("b-connect").addEventListener("click", () => (S.connect ? stopConnect() : startConnect(S.selected.size === 1 ? [...S.selected][0] : undefined)));
 $("b-tray").addEventListener("click", () => toggleTray());
-$("b-trash").addEventListener("click", showTrash);
+$("trash").addEventListener("click", showTrash);
+$("trash").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" || e.key === " ") {
+    e.preventDefault();
+    showTrash();
+  }
+});
 $("b-keys").addEventListener("click", () => showKeys());
 $("z-in").addEventListener("click", () => zoomAt(innerWidth / 2, innerHeight / 2, 1.25));
 $("z-out").addEventListener("click", () => zoomAt(innerWidth / 2, innerHeight / 2, 0.8));

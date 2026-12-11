@@ -4,6 +4,14 @@ Versions: a release with bug fixes only raises the last number (0.2.0 → 0.2.1)
 bigger changes raise the middle one (0.2.x → 0.3.0). Each version's section here becomes the
 text of its GitHub release.
 
+## [0.5.1] - 2026-12-11
+
+### Changed
+- **The trash can is a desktop-style icon now:** a see-through bin standing in the bottom-left
+  corner of the cork (on phones just above the toolbar), labelled "Trash". The last thing removed
+  lies in it (a note, a link, a picture, a folder…) and drops in when you remove something. Drag
+  pins onto it to remove them; click it (or T) for the history.
+
 ## [0.5.0] - 2026-12-11
 
 ### New

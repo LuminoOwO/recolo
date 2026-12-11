@@ -7,7 +7,7 @@ members = ["crates/recolo-core", "crates/recolo-cli", "crates/recolo-mcp", "crat
 exclude = ["src-tauri", ".tools"]
 
 [workspace.package]
-version = "0.5.0"
+version = "0.5.1"
 edition = "2021"
 license = "MIT"
 repository = "https://github.com/LuminoOwO/recolo"
