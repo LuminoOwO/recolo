@@ -159,6 +159,12 @@ export async function mock(cmd: string, a: Record<string, any>): Promise<unknown
         b.pins = b.pins.filter((x) => x.id !== id);
         removed.pins.push(p);
       }
+      const gone = removed.pins.filter((p) => (a.ids as string[]).includes(p.id));
+      if (gone.length) {
+        const kids: Record<string, string> = {};
+        for (const k of removed.pins) if (k.parent && (a.ids as string[]).includes(k.parent) && !(a.ids as string[]).includes(k.id)) kids[k.id] = k.parent;
+        (b.trash ??= []).push({ id: `t${b.next++}`, at: now(), by: "app", pins: clone(gone), edges: clone(removed.edges), kids });
+      }
       return { board: save(b).board, removed };
     }
     case "restore": {
@@ -238,8 +244,29 @@ export async function mock(cmd: string, a: Record<string, any>): Promise<unknown
     }
     case "video_cache_open":
       return null;
+    case "trash_restore": {
+      const b = board(a.board);
+      const t = (b.trash ?? []).find((x) => x.id === a.entry);
+      if (!t) throw `'${a.entry}' isn't in the trash`;
+      b.trash = b.trash!.filter((x) => x !== t);
+      for (const p of t.pins) if (!b.pins.some((x) => x.id === p.id)) b.pins.push(clone(p));
+      for (const [kid, folder] of Object.entries(t.kids ?? {})) {
+        const k = b.pins.find((x) => x.id === kid), f = b.pins.find((x) => x.id === folder);
+        if (k && f && (k.parent ?? undefined) === (f.parent ?? undefined)) k.parent = folder;
+      }
+      for (const e of t.edges ?? []) if (!b.edges.some((x) => x.id === e.id) && b.pins.some((x) => x.id === e.from) && b.pins.some((x) => x.id === e.to)) b.edges.push({ ...e });
+      return save(b);
+    }
+    case "trash_purge": {
+      const b = board(a.board);
+      const ids = a.entries as string[] | null;
+      b.trash = ids ? (b.trash ?? []).filter((t) => !ids.includes(t.id)) : [];
+      return save(b);
+    }
     case "put_back": {
       const b = board(a.board);
+      const back = new Set((a.pins as Pin[]).map((p) => p.id));
+      b.trash = (b.trash ?? []).filter((t) => !t.pins.some((p) => back.has(p.id)));
       const drop = new Set(a.dropPins as string[]), dropE = new Set(a.dropEdges as string[]);
       b.pins = b.pins.filter((x) => !drop.has(x.id));
       b.edges = b.edges.filter((e) => !dropE.has(e.id) && !drop.has(e.from) && !drop.has(e.to));

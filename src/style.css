@@ -261,6 +261,31 @@ html[data-strings="hidden"] #strings, html[data-strings="hidden"] #tags, html[da
 .hud-tr { top: 14px; right: 14px; }
 .hud-br { bottom: 14px; right: 14px; }
 .hud-br button { min-width: 28px; justify-content: center; padding: 0 6px; }
+/* The trash can, bottom left: a count badge, and it lights up when pins are dragged onto it. */
+.hud-bl { bottom: 14px; left: 14px; }
+#b-trash { position: relative; }
+#trash-count { position: absolute; top: -7px; right: -7px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; font-size: 10px; line-height: 16px; color: #fff; text-align: center;
+  background: radial-gradient(circle at 35% 30%, #c3d3e4, #5d7894 55%, #2c4157); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4); }
+#trash-count[hidden] { display: none; }
+#b-trash.drop-target { background: linear-gradient(#ffd9d2, #f39a8a); border-color: #a52a1a; box-shadow: 0 0 0 2px #e8553f, 0 0 18px 4px rgba(232, 85, 63, 0.85); transform: scale(1.12); transition: transform 0.1s; }
+/* The Trash window (deletion history). */
+.trash-win .trash-list { list-style: none; margin: 0 0 8px; padding: 0; max-height: min(55vh, 420px); overflow: auto; border: 1px solid #a0a0a0; background: #fff; }
+.trash-win .trash-list li { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-bottom: 1px solid #e6e9ee; }
+.trash-win .trash-list li:last-child { border-bottom: 0; }
+.trash-win .t-icon svg { width: 20px; height: 20px; display: block; }
+.trash-win .t-what { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.trash-win .t-what b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.trash-win .t-what small { color: #6d6d6d; }
+.trash-win .t-more { font-weight: normal; color: #6d6d6d; }
+.trash-win .t-none { justify-content: center; color: #6d6d6d; padding: 18px 8px; }
+.trash-win .trash-list button { min-width: 0; padding: 0 10px; }
+.trash-win button.sure { color: #a52a1a; font-weight: 600; }
+.trash-win .t-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.trash-win .t-foot small { color: #6d6d6d; }
+:root[data-theme="dark"] .trash-win .trash-list { background: #1e252e; border-color: #000; }
+:root[data-theme="dark"] .trash-win .trash-list li { border-color: #2e3844; }
+:root[data-theme="dark"] .trash-win .t-what small, :root[data-theme="dark"] .trash-win .t-more, :root[data-theme="dark"] .trash-win .t-none, :root[data-theme="dark"] .trash-win .t-foot small { color: #9aa7b5; }
+:root[data-theme="dark"] .trash-win button.sure { color: #ff8a78; }
 #z-level { min-width: 52px; }
 #b-keys { font-weight: 700; min-width: 28px; justify-content: center; padding: 0 8px; }
 #keys-find { width: 100%; box-sizing: border-box; margin: 0 0 8px; }
@@ -348,7 +373,7 @@ html[data-strings="hidden"] #strings, html[data-strings="hidden"] #tags, html[da
 
 /* ---------- small screens (phones) ---------- */
 @media (max-width: 900px) {
-  .hud-tr button span { display: none; }
+  .hud-tr button span, #b-trash span { display: none; }
   .hud-tr button { padding: 0 7px; }
 }
 @media (max-width: 560px) {
@@ -362,6 +387,8 @@ html[data-strings="hidden"] #strings, html[data-strings="hidden"] #tags, html[da
   .hud button { width: var(--hb); min-width: var(--hb); height: var(--hb); min-height: var(--hb); padding: 0; justify-content: center; }
   .hud button svg { width: 18px; height: 18px; }
   #b-tray { position: relative; }
+  .trash-win .trash-list li { flex-wrap: wrap; }
+  .trash-win .t-what { flex-basis: 60%; }
   #b-tray span { display: none; }
   #b-tray #tray-count { position: absolute; top: -6px; right: -6px; min-width: 16px; height: 16px; padding: 0 4px; font-size: 10px; line-height: 16px; }
   /* Phones pinch to zoom: keep "show everything" and one strings button (the current mode; tap cycles). */

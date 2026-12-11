@@ -44,6 +44,21 @@ export interface Board {
   next: number;
   /** Shared with AI assistants (the MCP server). Off by default. */
   ai_share?: boolean;
+  /** The trash (deletion history), oldest first. */
+  trash?: TrashEntry[];
+}
+
+/** One removal kept in a board's trash (recolo-core TrashEntry). */
+export interface TrashEntry {
+  id: string;
+  /** When (ms). */
+  at: number;
+  /** Who: "app", "cli", "claude", a device name… */
+  by?: string;
+  pins: Pin[];
+  edges?: Edge[];
+  /** Pins that were inside a removed folder: pin id -> folder id. */
+  kids?: Record<string, string>;
 }
 
 export interface BoardSummary {

@@ -282,6 +282,35 @@ pub struct Board {
     /// isn't undone by an older copy from another; old ones are dropped after a while.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub deleted: std::collections::BTreeMap<String, u64>,
+    /// The trash (deletion history): what was removed, newest last, until it's restored or
+    /// purged (or after [`TRASH_DAYS`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub trash: Vec<TrashEntry>,
+}
+
+/// How long removed pins stay in the trash.
+pub const TRASH_DAYS: u64 = 30;
+/// At most this many removals are kept in the trash.
+const TRASH_MAX: usize = 500;
+
+/// One removal (one press of Delete, one `recolo rm`, ...), kept in the board's trash.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct TrashEntry {
+    pub id: String,
+    /// When (ms).
+    pub at: u64,
+    /// Who removed it: "app", "cli", "claude", a device name, ...
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
+    /// The removed pins as they were.
+    pub pins: Vec<Pin>,
+    /// The strings that went with them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub edges: Vec<Edge>,
+    /// Pins that were inside a removed folder (they stayed on the board); restoring the folder
+    /// puts them back in if they haven't moved since.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub kids: std::collections::BTreeMap<String, String>,
 }
 
 fn one() -> u64 {
@@ -367,6 +396,7 @@ impl Board {
             ai_share: false,
             meta_updated: 0,
             deleted: Default::default(),
+            trash: Vec::new(),
         }
     }
 
@@ -805,6 +835,109 @@ impl Board {
         Ok(gone)
     }
 
+    /// Removes pins (a folder's pins move out to where it was) and keeps them in the trash as one
+    /// entry. Returns what went, with the folders' pins as they were inside (for undo).
+    pub fn trash_pins(&mut self, ids: &[String], by: &str) -> Result<(Vec<Pin>, Vec<Edge>)> {
+        let mut pins = Vec::new();
+        let mut edges: Vec<Edge> = Vec::new();
+        let mut kids_inside = Vec::new();
+        let mut kids = std::collections::BTreeMap::new();
+        for id in ids {
+            if self.pin(id).is_none() {
+                continue;
+            }
+            for e in self.edges.iter().filter(|x| &x.from == id || &x.to == id) {
+                if !edges.iter().any(|k| k.id == e.id) {
+                    edges.push(e.clone());
+                }
+            }
+            let inside: Vec<String> = self.pins.iter().filter(|p| p.parent.as_deref() == Some(id)).map(|p| p.id.clone()).collect();
+            let p = self.remove_pin(id)?;
+            for k in inside {
+                if let Some(kp) = self.pin(&k) {
+                    let mut kp = kp.clone();
+                    kp.parent = Some(p.id.clone());
+                    kids_inside.push(kp);
+                    kids.insert(k, p.id.clone());
+                }
+            }
+            pins.push(p);
+        }
+        edges.sort_by(|a, b| a.id.cmp(&b.id));
+        if !pins.is_empty() {
+            let entry = TrashEntry { id: self.next_id("t"), at: now_ms(), by: opt(by.to_string()), pins: pins.clone(), edges: edges.clone(), kids };
+            self.trash.push(entry);
+            self.prune_trash();
+        }
+        // Undo needs the folders' pins as they were inside.
+        let mut undo = kids_inside;
+        undo.extend(pins);
+        Ok((undo, edges))
+    }
+
+    /// Puts a removal from the trash back on the board: its pins (where they were), its strings
+    /// (where both ends exist) and the pins that were in its folders (if they haven't moved
+    /// into another folder since).
+    pub fn restore_trash(&mut self, entry: &str) -> Result<Vec<String>> {
+        let i = self.trash.iter().position(|t| t.id == entry).ok_or_else(|| Error(format!("'{entry}' isn't in the trash")))?;
+        let t = self.trash.remove(i);
+        let now = now_ms();
+        self.deleted.insert(t.id.clone(), now);
+        let mut back = Vec::new();
+        for mut p in t.pins {
+            if self.pin(&p.id).is_some() {
+                continue;
+            }
+            // Newer than the removal, or syncing would take the removal as the latest change.
+            p.updated = now.max(self.deleted.remove(&p.id).unwrap_or(0) + 1);
+            back.push(p.id.clone());
+            self.pins.push(p);
+        }
+        for (kid, folder) in &t.kids {
+            let outer = self.pin(folder).and_then(|f| f.parent.clone());
+            if let Some(k) = self.pins.iter_mut().find(|p| &p.id == kid) {
+                if k.parent == outer {
+                    k.parent = Some(folder.clone());
+                    k.updated = now;
+                }
+            }
+        }
+        for mut e in t.edges {
+            if self.edges.iter().any(|x| x.id == e.id) || self.pin(&e.from).is_none() || self.pin(&e.to).is_none() {
+                continue;
+            }
+            e.updated = now.max(self.deleted.remove(&e.id).unwrap_or(0) + 1);
+            self.edges.push(e);
+        }
+        self.repair();
+        Ok(back)
+    }
+
+    /// Deletes trash entries for good (`None`: empties the trash). Returns how many went.
+    pub fn purge_trash(&mut self, entries: Option<&[String]>) -> usize {
+        let now = now_ms();
+        let before = self.trash.len();
+        let deleted = &mut self.deleted;
+        self.trash.retain(|t| {
+            let go = entries.is_none_or(|ids| ids.contains(&t.id));
+            if go {
+                deleted.insert(t.id.clone(), now);
+            }
+            !go
+        });
+        before - self.trash.len()
+    }
+
+    /// Drops removals older than [`TRASH_DAYS`] and the oldest beyond [`TRASH_MAX`].
+    fn prune_trash(&mut self) {
+        let cutoff = now_ms().saturating_sub(TRASH_DAYS * 24 * 3600 * 1000);
+        self.trash.retain(|t| t.at >= cutoff);
+        if self.trash.len() > TRASH_MAX {
+            let extra = self.trash.len() - TRASH_MAX;
+            self.trash.drain(..extra);
+        }
+    }
+
     /// Draws a line between two pins (no duplicates; returns the existing one).
     /// On an existing line, a label replaces the old one and an empty label removes it;
     /// `None` leaves it as it is.
@@ -863,6 +996,16 @@ impl Board {
         }
         self.pins.retain(|p| !drop_pins.contains(&p.id));
         self.edges.retain(|e| !drop_edges.contains(&e.id) && !drop_pins.contains(&e.from) && !drop_pins.contains(&e.to));
+        // Undoing a removal takes it out of the trash too.
+        let back: std::collections::HashSet<&str> = pins.iter().map(|p| p.id.as_str()).collect();
+        let deleted = &mut self.deleted;
+        self.trash.retain(|t| {
+            let undone = t.pins.iter().any(|p| back.contains(p.id.as_str()));
+            if undone {
+                deleted.insert(t.id.clone(), now);
+            }
+            !undone
+        });
         for mut p in pins {
             p.updated = now;
             self.deleted.remove(&p.id);
@@ -954,6 +1097,17 @@ impl Board {
             seen.insert(key)
         });
 
+        // Trash: both copies' removals, minus the ones restored or purged anywhere.
+        for t in &other.trash {
+            if !self.trash.iter().any(|x| x.id == t.id) {
+                self.trash.push(t.clone());
+            }
+        }
+        let deleted = &self.deleted;
+        self.trash.retain(|t| !deleted.contains_key(&t.id));
+        self.trash.sort_by(|a, b| a.at.cmp(&b.at).then_with(|| a.id.cmp(&b.id)));
+        self.prune_trash();
+
         if (other.meta_updated, &other.name) > (self.meta_updated, &self.name) {
             self.name = other.name.clone();
             self.ai_share = other.ai_share;
@@ -999,6 +1153,8 @@ impl Board {
             self.pins.iter().filter(|p| self.ai_rule(&p.id) == AiRule::Hidden).map(|p| p.id.clone()).collect();
         b.pins.retain(|p| !gone.contains(&p.id));
         b.edges.retain(|e| !gone.contains(&e.from) && !gone.contains(&e.to));
+        // The trash isn't for AI: it can hold pins hidden from it.
+        b.trash.clear();
         b
     }
 
@@ -1018,6 +1174,8 @@ impl Board {
             .iter()
             .map(|p| p.id.as_str())
             .chain(self.edges.iter().map(|e| e.id.as_str()))
+            .chain(self.trash.iter().map(|t| t.id.as_str()))
+            .chain(self.trash.iter().flat_map(|t| t.pins.iter().map(|p| p.id.as_str())))
             .filter_map(|i| i.get(1..).and_then(|n| n.parse::<u64>().ok()))
             .max()
             .unwrap_or(0);

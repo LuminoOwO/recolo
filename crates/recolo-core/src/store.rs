@@ -546,6 +546,47 @@ mod tests {
     }
 
     #[test]
+    fn trash_keeps_removals_and_restores_them() {
+        let mut b = Board::new("t", "T");
+        let a = b.add_pin(note("alpha")).unwrap();
+        let c = b.add_pin(note("gamma")).unwrap();
+        let f = b.make_folder("box", &[c.id.clone()], None).unwrap();
+        b.connect(&a.id, &f.id, Some("tie".into())).unwrap();
+        // Remove the note and the folder in one go: one trash entry, the folder's note stays out.
+        b.trash_pins(&[a.id.clone(), f.id.clone()], "app").unwrap();
+        assert_eq!(b.trash.len(), 1);
+        let t = b.trash[0].clone();
+        assert_eq!((t.pins.len(), t.edges.len(), t.by.as_deref()), (2, 1, Some("app")));
+        assert!(b.pin(&a.id).is_none() && b.pin(&c.id).unwrap().parent.is_none());
+        // Another device syncs before the restore: it gets the entry too.
+        let mut other = b.clone();
+        b.restore_trash(&t.id).unwrap();
+        assert!(b.trash.is_empty());
+        assert!(b.pin(&a.id).is_some());
+        assert_eq!(b.pin(&c.id).unwrap().parent.as_deref(), Some(f.id.as_str()), "back in its folder");
+        assert_eq!(b.edges.len(), 1, "the string came back");
+        // The restore wins over the other device's copy of the trash.
+        other.merge(&b);
+        assert!(other.trash.is_empty() && other.pin(&a.id).is_some());
+        // Purge: gone for good, also after syncing.
+        b.trash_pins(&[a.id.clone()], "cli").unwrap();
+        let mut other = b.clone();
+        assert_eq!(b.purge_trash(None), 1);
+        other.merge(&b);
+        assert!(other.trash.is_empty() && other.pin(&a.id).is_none());
+        // Undo (put_back) takes the entry out of the trash; AI never sees the trash.
+        b.trash_pins(&[c.id.clone()], "app").unwrap();
+        assert!(b.ai_view().trash.is_empty());
+        let gone = b.trash[0].pins.clone();
+        b.put_back(gone, &[], vec![], &[]);
+        assert!(b.trash.is_empty());
+        // Ids of trashed pins are never handed out again.
+        b.trash_pins(&[c.id.clone()], "app").unwrap();
+        let fresh = b.add_pin(note("new")).unwrap();
+        assert_ne!(fresh.id, c.id);
+    }
+
+    #[test]
     fn default_board_is_made_once() {
         let (_d, s) = store();
         let a = s.resolve(None).unwrap();

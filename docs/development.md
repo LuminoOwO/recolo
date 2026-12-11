@@ -46,7 +46,12 @@ chosen in Settings (`~/.config/recolo/location`), else `~/.local/share/recolo` o
 `%APPDATA%\recolo` on Windows.
 
 - **Board:** `format, id, name, rev (+1 per save), created, updated, meta_updated, ai_share, pins[],
-  edges[], deleted{id → ms}, next`.
+  edges[], deleted{id → ms}, trash[], next`.
+- **Trash (deletion history):** every removal (app, `recolo rm`, Claude's `unpin`, the server page)
+  goes through `Board::trash_pins` and becomes one `TrashEntry {id, at, by, pins, edges, kids}`,
+  kept 30 days (max 500). `restore_trash` puts it back (folder contents too, if they haven't moved),
+  `purge_trash` deletes for good; both tombstone the entry id so syncing agrees. Undo (`put_back`)
+  takes the matching entry out. `ai_view` leaves the trash out.
 - **Pin:** `id, kind (note|link|image|file|dir|folder), x, y, w, h, title, text, url, path, asset,
   color, parent, folded, inbox, ai (open|read_only|hidden), by, created, updated`.
   Pins inside folders keep board coordinates; moving a folder moves what's inside.

@@ -4,6 +4,23 @@ Versions: a release with bug fixes only raises the last number (0.2.0 → 0.2.1)
 bigger changes raise the middle one (0.2.x → 0.3.0). Each version's section here becomes the
 text of its GitHub release.
 
+## [0.5.0] - 2026-12-11
+
+### New
+- **Trash can** in the bottom-left corner (on phones in the top bar): everything removed lands in
+  the board's trash first, from the app, `recolo rm`, Claude or another device. Drag pins onto the
+  can to remove them; the badge counts what's inside.
+- **Deletion history:** click the can (or press T) for the list of removals, newest first, with
+  when and where they were removed. "Put back" restores them where they were (strings and a
+  folder's contents too); "Delete" and "Empty trash" ask once more. Removals stay 30 days and sync
+  between devices. Undo also takes a removal back out of the trash. AI assistants never see it.
+- **Keyboard shortcuts for (nearly) everything:** K link, P picture, O file, G folder, S string
+  mode, C next pushpin colour, T trash, B boards, I From Claude tray, D light/dark, Ctrl+, settings,
+  F2 with nothing selected renames the board, Shift+F10 / Menu key opens the menu, Ctrl+1 100%,
+  Ctrl+' grid on/off, Ctrl+PgDn / PgUp next / previous board. All in the F1 list.
+- **Hold-to-select can be turned off** for the mouse (Settings → Board → "Hold the mouse on the
+  cork, then drag, to select"); touch screens keep it.
+
 ## [0.4.0] - 2026-12-11
 
 ### New

@@ -387,7 +387,9 @@ fn run(cli: Cli) -> Result<(), String> {
         Cmd::Rm { pin } => {
             let (b, label) = update(&mut |b| {
                 let id = b.find_id(&pin)?;
-                Ok(b.remove_pin(&id)?.label())
+                let label = b.find(&id)?.label();
+                b.trash_pins(&[id], "cli")?;
+                Ok(label)
             })?;
             println!("Removed \"{label}\" from {}", b.name);
         }

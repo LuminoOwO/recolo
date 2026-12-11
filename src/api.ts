@@ -128,6 +128,10 @@ export const api = {
   setParent: (board: string, id: string, folder: string | null) => call<Change>("set_parent", { board, id, folder }),
   removePins: (board: string, ids: string[]) => call<{ board: Board; removed: Removed }>("remove_pins", { board, ids }),
   restore: (board: string, removed: Removed) => call<Change>("restore", { board, removed }),
+  /** Puts a removal from the trash back on the board. */
+  trashRestore: (board: string, entry: string) => call<Change>("trash_restore", { board, entry }),
+  /** Deletes trash entries for good (null: empties the trash). */
+  trashPurge: (board: string, entries: string[] | null) => call<Change>("trash_purge", { board, entries }),
   /** Undo / redo: put these exact pins and lines back, drop the listed ids. */
   putBack: (board: string, pins: Pin[], dropPins: string[], edges: Edge[], dropEdges: string[]) =>
     call<Change>("put_back", { board, pins, dropPins, edges, dropEdges }),

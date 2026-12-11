@@ -74,31 +74,29 @@ pub fn set_parent(store: &Store, board: &str, id: &str, folder: Option<&str>) ->
     change(store, board, |b| Ok(Some(b.set_parent(id, folder)?.id)))
 }
 
-pub fn remove_pins(store: &Store, board: &str, ids: &[String]) -> Result<RemoveResult> {
+/// Removes pins into the board's trash (`by`: who, shown in the deletion history).
+pub fn remove_pins(store: &Store, board: &str, ids: &[String], by: &str) -> Result<RemoveResult> {
     let (board, removed) = store.update(board, |b| {
-        let mut gone = Removed::default();
-        for id in ids {
-            if b.pin(id).is_none() {
-                continue;
-            }
-            gone.edges.extend(b.edges.iter().filter(|x| &x.from == id || &x.to == id).cloned());
-            let kids: Vec<String> = b.pins.iter().filter(|p| p.parent.as_deref() == Some(id)).map(|p| p.id.clone()).collect();
-            let p = b.remove_pin(id)?;
-            // Remember the folder's pins as they were, so undo puts them back inside.
-            for k in kids {
-                if let Some(kp) = b.pin(&k) {
-                    let mut kp = kp.clone();
-                    kp.parent = Some(p.id.clone());
-                    gone.pins.push(kp);
-                }
-            }
-            gone.pins.push(p);
-        }
-        gone.edges.sort_by(|a, b| a.id.cmp(&b.id));
-        gone.edges.dedup_by(|a, b| a.id == b.id);
-        Ok(gone)
+        let (pins, edges) = b.trash_pins(ids, by)?;
+        Ok(Removed { pins, edges })
     })?;
     Ok(RemoveResult { board, removed })
+}
+
+/// Puts a removal from the trash back on the board.
+pub fn trash_restore(store: &Store, board: &str, entry: &str) -> Result<Change> {
+    change(store, board, |b| {
+        b.restore_trash(entry)?;
+        Ok(None)
+    })
+}
+
+/// Deletes trash entries for good (`None`: empties the trash).
+pub fn trash_purge(store: &Store, board: &str, entries: Option<&[String]>) -> Result<Change> {
+    change(store, board, |b| {
+        b.purge_trash(entries);
+        Ok(None)
+    })
 }
 
 /// Undo / redo: puts these exact pins and lines back, drops the listed ids.
@@ -255,7 +253,9 @@ pub fn dispatch(store: &Store, caller: Caller, cmd: &str, a: &Value) -> Result<V
         "update_pin" => out(update_pin(store, board()?, s(a, "id")?, de(a, "patch")?)?),
         "move_pins" => out(move_pins(store, board()?, &de::<Vec<Move>>(a, "moves")?)?),
         "set_parent" => out(set_parent(store, board()?, s(a, "id")?, a.get("folder").and_then(Value::as_str))?),
-        "remove_pins" => Ok(serde_json::to_value(remove_pins(store, board()?, &de::<Vec<String>>(a, "ids")?)?)?),
+        "remove_pins" => Ok(serde_json::to_value(remove_pins(store, board()?, &de::<Vec<String>>(a, "ids")?, by)?)?),
+        "trash_restore" => out(trash_restore(store, board()?, s(a, "entry")?)?),
+        "trash_purge" => out(trash_purge(store, board()?, de::<Option<Vec<String>>>(a, "entries")?.as_deref())?),
         "put_back" => out(put_back(store, board()?, de(a, "pins")?, &de::<Vec<String>>(a, "dropPins")?, de(a, "edges")?, &de::<Vec<String>>(a, "dropEdges")?)?),
         "restore" => out(restore(store, board()?, de(a, "removed")?)?),
         "connect" => out(connect(store, board()?, s(a, "from")?, s(a, "to")?, opt_s(a, "label"))?),
@@ -275,7 +275,7 @@ pub fn dispatch(store: &Store, caller: Caller, cmd: &str, a: &Value) -> Result<V
 pub fn commands() -> Value {
     json!([
         "list_boards", "open_board", "create_board", "rename_board", "delete_board", "set_default_board", "add_pin", "update_pin",
-        "move_pins", "set_parent", "remove_pins", "put_back", "restore", "connect", "disconnect", "fold", "make_folder",
+        "move_pins", "set_parent", "remove_pins", "trash_restore", "trash_purge", "put_back", "restore", "connect", "disconnect", "fold", "make_folder",
         "import_image", "add_paths", "set_board_ai", "set_ai"
     ])
 }

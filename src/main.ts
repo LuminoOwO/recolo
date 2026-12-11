@@ -4,7 +4,7 @@ import * as apiMod from "./api";
 import { api, assetUrlNow, init, inTauri, isVideoPath, onBoardChanged, onFileDrop, onVideoProgress, pinFileUrl, type Settings } from "./api";
 import { freeze, isAnimated, isGifSrc, isPaused, setPaused, unfreeze } from "./gif";
 import { smartSnap, SNAP_PX, type Guide } from "./snap";
-import { loadGrid } from "./grid";
+import { loadGrid, saveGrid } from "./grid";
 import { openSettings, syncLine, watchSync } from "./settings";
 import type { Board, BoardSummary, Edge, Kind, Pin } from "./types";
 import { COLORS, FOLDED_H, FOLDED_W, FOLDER_H } from "./types";
@@ -74,6 +74,9 @@ app.innerHTML = `
   <button id="z-level" title="100%">100%</button>
   <button id="z-in" title="Zoom in" aria-label="Zoom in">+</button>
   <button id="z-fit" title="Show everything" aria-label="Show everything">${icons.fit}</button>
+</div>
+<div class="hud hud-bl">
+  <button id="b-trash" title="Trash: removed pins, to put back (T). Drag pins here to remove them." aria-label="Trash">${icons.trash}<span>Trash</span><b id="trash-count" hidden></b></button>
 </div>
 <div id="empty" class="hud" hidden><div><b>An empty board</b>Press <b style="display:inline;font-size:inherit">N</b> for a note, paste a link or picture, drop files here, or right-click the cork.</div></div>
 <div id="drop-hint" hidden><div>Drop to pin here</div></div>
@@ -756,6 +759,7 @@ function setBoard(b: Board) {
   if (!switched && S.board && b.rev < S.board.rev) return; // an older answer
   S.board = b;
   S.base = structuredClone(b);
+  updateTrash();
   if (switched) {
     rendered.clear();
     pinsEl.innerHTML = "";
@@ -942,6 +946,101 @@ async function removeSelected() {
   }
 }
 
+// ---------- trash (deletion history) ----------
+// Every removal (here, `recolo rm`, Claude, other devices) lands in the board's trash for 30 days.
+// The can sits in the bottom-left corner: click it (or T) for the list, drop pins on it to remove them.
+let trashWin: HTMLElement | null = null;
+
+/** Whether the screen point is over the trash can. */
+function onTrash(x: number, y: number): boolean {
+  const r = $("b-trash").getBoundingClientRect();
+  return r.width > 0 && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+}
+
+function updateTrash() {
+  const n = S.board?.trash?.length ?? 0;
+  const c = $("trash-count");
+  c.hidden = !n;
+  c.textContent = n > 99 ? "99+" : String(n);
+  $("b-trash").classList.toggle("full", !!n);
+  if (trashWin?.isConnected) renderTrash();
+}
+
+const WHO: Record<string, string> = { app: "in the app", cli: "with recolo (command line)", claude: "by Claude", web: "on the server's web page" };
+
+function ago(t: number): string {
+  const s = (Date.now() - t) / 1000;
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  const d = new Date(t), today = new Date();
+  const time = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  if (d.toDateString() === today.toDateString()) return `today ${time}`;
+  if (d.toDateString() === new Date(Date.now() - 864e5).toDateString()) return `yesterday ${time}`;
+  return `${d.toLocaleDateString([], { day: "numeric", month: "short" })} ${time}`;
+}
+
+function renderTrash() {
+  const list = trashWin?.querySelector(".trash-list");
+  if (!list || !S.board) return;
+  const items = [...(S.board.trash ?? [])].reverse();
+  trashWin!.querySelector<HTMLButtonElement>("#t-empty")!.disabled = !items.length;
+  list.innerHTML = items.length
+    ? items
+        .map((t) => {
+          const first = t.pins[0];
+          const more = t.pins.length > 1 ? ` <span class="t-more">+ ${t.pins.length - 1} more</span>` : "";
+          const icon = first?.kind === "folder" ? icons.newFolder : (icons as Record<string, string>)[first?.kind === "dir" ? "dir" : first?.kind ?? "note"] ?? icons.note;
+          const who = t.by ? WHO[t.by] ?? `on ${t.by}` : "";
+          return `<li data-t="${t.id}"><span class="t-icon">${icon}</span><span class="t-what"><b>${esc(label(first))}</b>${more}<small>${esc(ago(t.at))}${who ? ` · ${esc(who)}` : ""}</small></span>` +
+            `<button data-restore>Put back</button><button data-purge title="Delete for good">Delete</button></li>`;
+        })
+        .join("")
+    : `<li class="t-none">The trash is empty.</li>`;
+}
+
+/** A button that asks once more ("Sure?") before doing something that can't be undone. */
+function twoStep(b: HTMLButtonElement, ask: string, f: () => void) {
+  if (b.dataset.sure) return f();
+  const was = b.textContent;
+  b.dataset.sure = "1";
+  b.textContent = ask;
+  b.classList.add("sure");
+  setTimeout(() => {
+    if (!b.isConnected) return;
+    delete b.dataset.sure;
+    b.textContent = was;
+    b.classList.remove("sure");
+  }, 3000);
+}
+
+function showTrash() {
+  if (!S.board) return;
+  if (trashWin?.isConnected) return closeDialog();
+  dialog("Trash", [], "Close", `<ul class="trash-list"></ul><div class="t-foot"><small>Removed pins stay here for 30 days.</small><button id="t-empty">Empty trash</button></div>`, { cancel: false, wide: true });
+  trashWin = document.querySelector<HTMLElement>(".pb-dialog");
+  if (!trashWin) return;
+  trashWin.classList.add("trash-win");
+  renderTrash();
+  const board = S.board.id;
+  trashWin.addEventListener("click", async (e) => {
+    const b = (e.target as Element).closest("button");
+    const id = b?.closest<HTMLElement>("li[data-t]")?.dataset.t;
+    if (!b) return;
+    if (b.id === "t-empty") return twoStep(b, "Sure? Can't undo", () => run(() => api.trashPurge(board, null), { record: false }));
+    if (!id) return;
+    if (b.matches("[data-purge]")) return twoStep(b, "Sure?", () => run(() => api.trashPurge(board, [id]), { record: false }));
+    if (b.matches("[data-restore]")) {
+      const t = S.board?.trash?.find((x) => x.id === id);
+      const r = await run(() => api.trashRestore(board, id));
+      if (r && t) {
+        const back = t.pins.map((p) => p.id).filter((pid) => byId(pid));
+        select(back);
+        toast(`Put back "${label(t.pins[0])}"${t.pins.length > 1 ? ` and ${t.pins.length - 1} more` : ""}`, "info", { label: "Show", run: () => fitTo(back.map(byId).filter((p): p is Pin => !!p && !hidden(p))) });
+      }
+    }
+  });
+}
+
 function label(p?: Pin) {
   if (!p) return "";
   return p.title || (p.text ?? "").split("\n").find((l) => l.trim())?.replace(/^\s*[-*] \[.\]\s?/, "").slice(0, 40) || domain(p.url) || baseName(p.path) || p.asset || p.kind;
@@ -1060,6 +1159,36 @@ async function setShare(board: string, share: boolean) {
   } catch (err) {
     toast(String(err), "error");
   }
+}
+
+/** Shift+F10 / the Menu key: the menu of the selected pin (or the board's), where it is. */
+function keyMenu() {
+  const id = [...S.selected][0];
+  const el = id ? pinsEl.querySelector<HTMLElement>(`[data-id="${id}"]`) : null;
+  if (id && el) {
+    const r = el.getBoundingClientRect();
+    return pinMenu(id, Math.max(8, r.left + 20), Math.max(8, r.top + 20));
+  }
+  const at = mouseAt ?? { x: innerWidth / 2, y: innerHeight / 2 };
+  planeMenu(at.x, at.y);
+}
+
+/** C: the selection's pushpins take the next colour. */
+function nextColour() {
+  const ids = [...S.selected];
+  const cur = byId(ids[0])?.color ?? "red";
+  const next = COLORS[(COLORS.indexOf(cur as (typeof COLORS)[number]) + 1) % COLORS.length];
+  grouped(async () => {
+    for (const id of ids) await run(() => api.updatePin(S.board!.id, id, { color: next }));
+  });
+}
+
+/** Ctrl+PgDn / PgUp: the next / previous board in the list. */
+async function nextBoard(step: number) {
+  if (!S.boards.length) await refreshBoards();
+  const i = S.boards.findIndex((b) => b.id === S.board?.id);
+  if (S.boards.length < 2) return;
+  openBoard(S.boards[(i + step + S.boards.length) % S.boards.length].id);
 }
 
 function planeMenu(x: number, y: number) {
@@ -1300,7 +1429,7 @@ function startPanOrBox(e: PointerEvent) {
   drag = { kind: "pan", sx: e.clientX, sy: e.clientY, vx: S.view.x, vy: S.view.y };
   // Held still for a moment: dragging now draws a selection box (instead of panning); on touch,
   // letting go without moving opens the menu.
-  if (e.button === 0 || e.pointerType !== "mouse") {
+  if ((e.button === 0 && grid.hold) || e.pointerType !== "mouse") {
     longPress = window.setTimeout(() => {
       if (drag?.kind === "pan" && Math.hypot(S.view.x - drag.vx, S.view.y - drag.vy) < 6) {
         drag.armed = true;
@@ -1358,7 +1487,10 @@ plane.addEventListener("pointermove", (e) => {
           el.classList.add("dragging");
         }
       }
-      highlightDrop(e.clientX, e.clientY, drag.id);
+      const overTrash = onTrash(e.clientX, e.clientY);
+      $("b-trash").classList.toggle("drop-target", overTrash);
+      if (overTrash) pinsEl.querySelectorAll(".drop-target").forEach((x) => x.classList.remove("drop-target"));
+      else highlightDrop(e.clientX, e.clientY, drag.id);
       drawStrings();
       break;
     }
@@ -1479,6 +1611,17 @@ plane.addEventListener("pointerup", async (e) => {
         } else lastClick = { id: d.id, t: now };
         return;
       }
+      // Dropped on the trash can: removed (they keep the spot they had before the drag).
+      if (onTrash(e.clientX, e.clientY)) {
+        $("b-trash").classList.remove("drop-target");
+        showGuides([]);
+        for (const [id, s] of d.start) {
+          const p = byId(id);
+          if (p) Object.assign(p, s);
+        }
+        removeSelected();
+        break;
+      }
       const roots = topLevel([...S.selected]).filter((id) => d.start.has(id));
       const { dx, dy } = dragDelta(d, e);
       showGuides([]);
@@ -1567,6 +1710,7 @@ plane.addEventListener("pointercancel", (e) => {
   rubber = null;
   marquee.hidden = true;
   showGuides([]);
+  $("b-trash").classList.remove("drop-target");
   clearTimeout(longPress);
 });
 
@@ -1832,8 +1976,16 @@ const KEYS: [string, string][] = [
   ["Ctrl+Y, Ctrl+Shift+Z", "Redo"],
   ["N, double-click the cork", "New note"],
   ["Enter, double-click", "Open: edit a note, view a picture, open a link or file, fold a folder"],
-  ["F2", "Edit title, text, address or path"],
-  ["Del, Backspace", "Remove the selection"],
+  ["F2", "Edit title, text, address or path (nothing selected: rename the board)"],
+  ["Del, Backspace", "Remove the selection (into the trash)"],
+  ["T", "Trash: put removed pins back (drag pins onto the can to remove them)"],
+  ["K", "Pin a web link"],
+  ["P", "Pin a picture"],
+  ["O", "Pin a file or folder (desktop app)"],
+  ["G, Ctrl+G", "New folder (around the selection)"],
+  ["S", "String mode on / off"],
+  ["C", "Next pushpin colour for the selection"],
+  ["Shift+F10, Menu key", "Menu for the selection (or the board)"],
   ["Ctrl+D", "Duplicate"],
   ["Ctrl+C / Ctrl+X", "Copy / cut as text"],
   ["Ctrl+V", "Paste a picture, link, path or text as a pin (at the mouse; over an open folder: into it)"],
@@ -1847,8 +1999,15 @@ const KEYS: [string, string][] = [
   ["Wheel, Ctrl+wheel, pinch", "Zoom (Shift+wheel: pan sideways)"],
   ["Ctrl + / Ctrl −", "Zoom in / out"],
   ["Home, Ctrl+0", "Show everything"],
+  ["Ctrl+1", "Zoom to 100%"],
   ["F", "Zoom to the selection"],
   ["L", "Strings: on top / behind the pins / hidden"],
+  ["Ctrl+'", "Show / hide the grid"],
+  ["B", "Boards list"],
+  ["Ctrl+PgDn / Ctrl+PgUp", "Next / previous board"],
+  ["I", "From Claude tray (when pins wait there)"],
+  ["D", "Light / dark"],
+  ["Ctrl+,", "Settings"],
   ["Esc", "Cancel a drag, close menus, clear the selection"],
   ["F1, ?", "This list (type to search it)"],
 ];
@@ -1933,8 +2092,16 @@ document.addEventListener("keydown", (e) => {
       y: redo,
       a: () => select(S.board!.pins.filter((p) => !p.inbox && !hidden(p)).map((p) => p.id)),
       d: duplicate,
-      g: () => (S.selected.size ? newFolder() : undefined),
+      g: newFolder,
       "0": fit,
+      "1": () => zoomAt(innerWidth / 2, innerHeight / 2, 1 / S.view.z),
+      "'": () => {
+        saveGrid({ ...grid, show: !grid.show });
+        toast(grid.show ? "Grid shown" : "Grid hidden");
+      },
+      ",": () => showSettings(),
+      pagedown: () => nextBoard(1),
+      pageup: () => nextBoard(-1),
       "+": () => zoomAt(innerWidth / 2, innerHeight / 2, 1.2),
       "=": () => zoomAt(innerWidth / 2, innerHeight / 2, 1.2),
       "-": () => zoomAt(innerWidth / 2, innerHeight / 2, 1 / 1.2),
@@ -1948,7 +2115,7 @@ document.addEventListener("keydown", (e) => {
       });
       return;
     }
-    const f = act[lower];
+    const f = act[lower.toLowerCase()];
     if (f) {
       e.preventDefault();
       f();
@@ -1986,6 +2153,32 @@ document.addEventListener("keydown", (e) => {
   } else if (k === "F2" && S.selected.size === 1) {
     e.preventDefault();
     editPin([...S.selected][0]);
+  } else if (k === "F2" && !S.selected.size) {
+    e.preventDefault();
+    renameBoard();
+  } else if ((k === "F10" && e.shiftKey) || k === "ContextMenu") {
+    e.preventDefault();
+    keyMenu();
+  } else if (lower === "t") {
+    showTrash();
+  } else if (lower === "k") {
+    addLink();
+  } else if (lower === "p") {
+    pickImages();
+  } else if (lower === "o") {
+    if (!$("b-path").hidden) addPath();
+  } else if (lower === "g") {
+    newFolder();
+  } else if (lower === "s") {
+    $("b-connect").click();
+  } else if (lower === "c" && S.selected.size) {
+    nextColour();
+  } else if (lower === "b") {
+    toggleBoards();
+  } else if (lower === "i") {
+    if (!$("b-tray").hidden) toggleTray();
+  } else if (lower === "d") {
+    $("b-theme").click();
   } else if (lower === "l") {
     setStringMode(STRING_MODES[(STRING_MODES.indexOf(stringMode) + 1) % 3]);
   } else if (k === "Home") {
@@ -2341,6 +2534,11 @@ const touchUi = () => matchMedia("(pointer: coarse)").matches;
   const tl = document.querySelector<HTMLElement>(".hud-tl")!, tr = document.querySelector<HTMLElement>(".hud-tr")!, br = document.querySelector<HTMLElement>(".hud-br")!;
   const place = () => {
     const into = phone.matches ? tl : tr;
+    // Phones: the trash can joins the top bar too (the bottom left holds the toolbar there).
+    const bl = document.querySelector<HTMLElement>(".hud-bl")!;
+    if (phone.matches) tl.append($("b-trash"));
+    else bl.append($("b-trash"));
+    bl.style.display = phone.matches ? "none" : "";
     into.append($("b-tray"), $("b-theme"), $("b-settings"));
     sizes();
   };
@@ -2433,6 +2631,7 @@ $("b-path").addEventListener("click", () => addPath());
 $("b-folder").addEventListener("click", newFolder);
 $("b-connect").addEventListener("click", () => (S.connect ? stopConnect() : startConnect(S.selected.size === 1 ? [...S.selected][0] : undefined)));
 $("b-tray").addEventListener("click", () => toggleTray());
+$("b-trash").addEventListener("click", showTrash);
 $("b-keys").addEventListener("click", () => showKeys());
 $("z-in").addEventListener("click", () => zoomAt(innerWidth / 2, innerHeight / 2, 1.25));
 $("z-out").addEventListener("click", () => zoomAt(innerWidth / 2, innerHeight / 2, 0.8));

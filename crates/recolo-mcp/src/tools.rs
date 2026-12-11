@@ -360,7 +360,9 @@ pub fn call_as(store: &Store, name: &str, a: &Value, local_files: bool) -> Resul
             let pin = req(a, "pin")?.to_string();
             let (_, p) = store.update(&board()?, |b| {
                 let id = find_writable(b, &pin)?;
-                b.remove_pin(&id)
+                let p = b.pin(&id).cloned().ok_or_else(|| recolo_core::Error(format!("no pin '{id}'")))?;
+                b.trash_pins(&[id], "claude")?;
+                Ok(p)
             }).map_err(e)?;
             Ok(json!({"removed": p.id, "label": p.label()}))
         }

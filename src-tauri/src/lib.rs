@@ -110,7 +110,19 @@ fn set_parent(app: State<App>, board: String, id: String, folder: Option<String>
 
 #[tauri::command]
 fn remove_pins(app: State<App>, board: String, ids: Vec<String>) -> Res<RemoveResult> {
-    ops::remove_pins(&app.store, &board, &ids).map_err(e)
+    ops::remove_pins(&app.store, &board, &ids, "app").map_err(e)
+}
+
+/// Puts a removal from the trash back on the board.
+#[tauri::command]
+fn trash_restore(app: State<App>, board: String, entry: String) -> Res<Change> {
+    ops::trash_restore(&app.store, &board, &entry).map_err(e)
+}
+
+/// Deletes trash entries for good (none given: empties the trash).
+#[tauri::command]
+fn trash_purge(app: State<App>, board: String, entries: Option<Vec<String>>) -> Res<Change> {
+    ops::trash_purge(&app.store, &board, entries.as_deref()).map_err(e)
 }
 
 /// Undo / redo: puts the pins and lines back as they were.
@@ -630,6 +642,8 @@ pub fn run() {
             move_pins,
             set_parent,
             remove_pins,
+            trash_restore,
+            trash_purge,
             restore,
             put_back,
             get_settings,
