@@ -4,6 +4,15 @@ Versions: a release with bug fixes only raises the last number (0.2.0 → 0.2.1)
 bigger changes raise the middle one (0.2.x → 0.3.0). Each version's section here becomes the
 text of its GitHub release.
 
+## [0.4.0] - 2026-12-11
+
+### New
+- **Pins snap to each other** while dragging: edges and centres line up with the cards nearby, and
+  next to a card a pin settles with an even gap (20). Thin blue guide lines show what it lines up
+  with. Several selected pins snap as one block; inside an open folder only to the pins in it.
+  Hold Alt to place freely. On by default; Settings → Board → "Snap pins to each other". When a
+  pin is near, this wins over the grid.
+
 ## [0.3.1] - 2026-12-10
 
 ### Changed

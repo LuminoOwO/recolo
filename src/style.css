@@ -131,6 +131,11 @@ html[data-strings="hidden"] #strings, html[data-strings="hidden"] #tags, html[da
 #hits { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; z-index: 998; }
 #hits path { fill: none; stroke: transparent; stroke-width: 16; stroke-linecap: round; pointer-events: stroke; cursor: pointer; }
 #tags .tag { pointer-events: all; cursor: pointer; }
+/* Smart guides while dragging: in line (dashed) and the even gap (solid, with end caps). */
+#guides { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; z-index: 100001; }
+#guides path { fill: none; stroke: #1f7fe0; stroke-width: 2; stroke-dasharray: 6 4; vector-effect: non-scaling-stroke; filter: drop-shadow(0 0 1.5px rgba(255, 255, 255, 0.9)); }
+#guides path.gap { stroke-dasharray: none; stroke-width: 2.5; stroke-linecap: butt; }
+:root[data-theme="dark"] #guides path { stroke: #5aa9f0; filter: drop-shadow(0 0 1.5px rgba(0, 0, 0, 0.9)); }
 #tags .tag rect { fill: rgba(255, 255, 255, 0.9); stroke: rgba(0, 0, 0, 0.45); }
 #tags .tag text { font: 11px "Segoe UI", "Noto Sans", sans-serif; text-anchor: middle; fill: #1e395b; }
 :root[data-theme="dark"] #tags .tag rect { fill: rgba(30, 40, 52, 0.92); stroke: rgba(150, 190, 230, 0.5); }

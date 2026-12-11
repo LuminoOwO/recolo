@@ -3,6 +3,7 @@ import "./style.css";
 import * as apiMod from "./api";
 import { api, assetUrlNow, init, inTauri, isVideoPath, onBoardChanged, onFileDrop, onVideoProgress, pinFileUrl, type Settings } from "./api";
 import { freeze, isAnimated, isGifSrc, isPaused, setPaused, unfreeze } from "./gif";
+import { smartSnap, SNAP_PX, type Guide } from "./snap";
 import { loadGrid } from "./grid";
 import { openSettings, syncLine, watchSync } from "./settings";
 import type { Board, BoardSummary, Edge, Kind, Pin } from "./types";
@@ -44,7 +45,7 @@ const app = document.getElementById("app")!;
 app.innerHTML = `
 <div id="plane" tabindex="0" aria-label="Board">
   <div id="grid" hidden></div>
-  <div id="world"><svg id="hits" aria-hidden="true"></svg><svg id="strings" aria-hidden="true"></svg><div id="pins"></div><svg id="tags" aria-hidden="true"></svg></div>
+  <div id="world"><svg id="hits" aria-hidden="true"></svg><svg id="strings" aria-hidden="true"></svg><div id="pins"></div><svg id="tags" aria-hidden="true"></svg><svg id="guides" aria-hidden="true"></svg></div>
   <div id="marquee" hidden></div>
 </div>
 <div class="hud hud-tl">
@@ -88,6 +89,7 @@ const svg = document.getElementById("strings") as unknown as SVGSVGElement;
 const hitsSvg = document.getElementById("hits") as unknown as SVGSVGElement;
 // String labels live in their own layer above the pins, so a card never hides them.
 const tagsSvg = document.getElementById("tags") as unknown as SVGSVGElement;
+const guidesSvg = document.getElementById("guides") as unknown as SVGSVGElement;
 const marquee = document.getElementById("marquee")!;
 const $ = (id: string) => document.getElementById(id)!;
 
@@ -1384,16 +1386,52 @@ plane.addEventListener("pointermove", (e) => {
   }
 });
 
-/** How far dragged pins move (board units, whole numbers): with the grid on, the grabbed pin's
- * corner snaps to it (Alt: free) and the others keep their places around it. */
+/** How far dragged pins move (board units, whole numbers). Unless Alt is held, the dragged pins (as
+ * one block) snap to the cards around them: in line with their edges or centres, or a small gap
+ * beside them (blue guide lines show it). Where nothing is near, the grabbed pin's corner snaps to
+ * the grid (when it's on); the others keep their places around it. */
 function dragDelta(d: { sx: number; sy: number; start: Map<string, { x: number; y: number }>; id: string }, e: PointerEvent): { dx: number; dy: number } {
   let dx = Math.round((e.clientX - d.sx) / S.view.z), dy = Math.round((e.clientY - d.sy) / S.view.z);
+  let snapX = false, snapY = false, guides: Guide[] = [];
+  if (grid.pins && !e.altKey) {
+    const roots = topLevel([...d.start.keys()]);
+    const boxes = roots.flatMap((id) => {
+      const p = byId(id), s0 = d.start.get(id)!;
+      return p ? [{ ...rect(p), x: s0.x + dx, y: s0.y + dy }] : [];
+    });
+    if (boxes.length) {
+      const x = Math.min(...boxes.map((r) => r.x)), y = Math.min(...boxes.map((r) => r.y));
+      const block = { x, y, w: Math.max(...boxes.map((r) => r.x + r.w)) - x, h: Math.max(...boxes.map((r) => r.y + r.h)) - y };
+      // Only the cards next to it: the same folder (or the board), not moving, on the board.
+      const parent = byId(d.id)?.parent ?? null;
+      const others = S.board!.pins
+        .filter((p) => (p.parent ?? null) === parent && !d.start.has(p.id) && !p.inbox && !hidden(p))
+        .map(rect);
+      const r = smartSnap(block, others, SNAP_PX / S.view.z);
+      if (r.dx !== null) (dx = Math.round(dx + r.dx)), (snapX = true);
+      if (r.dy !== null) (dy = Math.round(dy + r.dy)), (snapY = true);
+      guides = r.guides;
+    }
+  }
   const anchor = d.start.get(d.id);
   if (grid.snap && !e.altKey && anchor) {
-    dx = Math.round((anchor.x + dx) / grid.size) * grid.size - anchor.x;
-    dy = Math.round((anchor.y + dy) / grid.size) * grid.size - anchor.y;
+    if (!snapX) dx = Math.round((anchor.x + dx) / grid.size) * grid.size - anchor.x;
+    if (!snapY) dy = Math.round((anchor.y + dy) / grid.size) * grid.size - anchor.y;
   }
+  showGuides(guides);
   return { dx, dy };
+}
+
+function showGuides(gs: Guide[]) {
+  const T = 6; // the gap marker's end ticks
+  guidesSvg.innerHTML = gs
+    .map((g) => {
+      if (!g.gap) return `<path d="M${g.x1} ${g.y1}L${g.x2} ${g.y2}"/>`;
+      const across = g.y1 === g.y2; // a horizontal gap: ticks go up and down
+      const tick = (x: number, y: number) => (across ? `M${x} ${y - T}L${x} ${y + T}` : `M${x - T} ${y}L${x + T} ${y}`);
+      return `<path class="gap" d="M${g.x1} ${g.y1}L${g.x2} ${g.y2}${tick(g.x1, g.y1)}${tick(g.x2, g.y2)}"/>`;
+    })
+    .join("");
 }
 
 /** The unfolded folder (or folded folder card) under the pointer, for dropping into. */
@@ -1443,6 +1481,7 @@ plane.addEventListener("pointerup", async (e) => {
       }
       const roots = topLevel([...S.selected]).filter((id) => d.start.has(id));
       const { dx, dy } = dragDelta(d, e);
+      showGuides([]);
       const moves = roots.map((id) => ({ id, x: d.start.get(id)!.x + dx, y: d.start.get(id)!.y + dy }));
       const target = dropFolder(e.clientX, e.clientY, d.id);
       await grouped(async () => {
@@ -1527,6 +1566,7 @@ plane.addEventListener("pointercancel", (e) => {
   plane.classList.remove("box-armed");
   rubber = null;
   marquee.hidden = true;
+  showGuides([]);
   clearTimeout(longPress);
 });
 
@@ -1803,6 +1843,7 @@ const KEYS: [string, string][] = [
   ["Arrow keys", "Move the selection (Shift: further); nothing selected: pan"],
   ["Shift+drag, Ctrl+click", "Box-select, add to the selection"],
   ["Space+drag, middle drag", "Pan, also over pins"],
+  ["Alt+drag", "Place freely (no snapping to pins or the grid)"],
   ["Wheel, Ctrl+wheel, pinch", "Zoom (Shift+wheel: pan sideways)"],
   ["Ctrl + / Ctrl −", "Zoom in / out"],
   ["Home, Ctrl+0", "Show everything"],
