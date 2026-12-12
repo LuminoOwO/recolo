@@ -619,7 +619,7 @@ checksum = "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf"
 
 [[package]]
 name = "recolo-cli"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "clap",
  "libc",
@@ -629,7 +629,7 @@ dependencies = [
 
 [[package]]
 name = "recolo-core"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "base64 0.22.1",
  "dirs",
@@ -641,7 +641,7 @@ dependencies = [
 
 [[package]]
 name = "recolo-mcp"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "recolo-core",
  "serde",
@@ -651,7 +651,7 @@ dependencies = [
 
 [[package]]
 name = "recolo-server"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "base64 0.22.1",
  "clap",
@@ -667,7 +667,7 @@ dependencies = [
 
 [[package]]
 name = "recolo-sync"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "recolo-core",
  "recolo-server",

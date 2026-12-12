@@ -45,7 +45,7 @@ const app = document.getElementById("app")!;
 app.innerHTML = `
 <div id="plane" tabindex="0" aria-label="Board">
   <div id="grid" hidden></div>
-  <div id="world"><svg id="hits" aria-hidden="true"></svg><svg id="strings" aria-hidden="true"></svg><div id="pins"></div><svg id="tags" aria-hidden="true"></svg><svg id="guides" aria-hidden="true"></svg></div>
+  <div id="world"><svg id="hits" aria-hidden="true"></svg><svg id="strings" aria-hidden="true"></svg><svg id="strings-live" class="strings-live" aria-hidden="true"></svg><div id="pins"></div><svg id="tags" aria-hidden="true"></svg><svg id="guides" aria-hidden="true"></svg></div>
   <div id="marquee" hidden></div>
 </div>
 <div class="hud hud-tl">
@@ -93,8 +93,12 @@ const hitsSvg = document.getElementById("hits") as unknown as SVGSVGElement;
 // String labels live in their own layer above the pins, so a card never hides them.
 const tagsSvg = document.getElementById("tags") as unknown as SVGSVGElement;
 const guidesSvg = document.getElementById("guides") as unknown as SVGSVGElement;
+// While pins are dragged, only the strings tied to them are redrawn, here; the rest stay as they are
+// in #strings, so Chromium doesn't have to paint the whole string layer again for every move.
+const liveSvg = document.getElementById("strings-live") as unknown as SVGSVGElement;
 const marquee = document.getElementById("marquee")!;
 const $ = (id: string) => document.getElementById(id)!;
+const zLevel = document.getElementById("z-level")!;
 
 // ---------- view ----------
 const toWorld = (sx: number, sy: number) => {
@@ -141,22 +145,40 @@ function applyView() {
   const tile = CORK_TILE * z;
   plane.style.backgroundSize = `${tile}px ${tile}px, auto`;
   plane.style.backgroundPosition = `${x}px ${y}px, 0 0`;
-  $("z-level").textContent = `${Math.round(z * 100)}%`;
-  if (S.board) {
-    try {
-      localStorage.setItem(`pb.view.${S.board.id}`, JSON.stringify(S.view));
-    } catch {}
+  const level = `${Math.round(z * 100)}%`;
+  if (zLevel.textContent !== level) zLevel.textContent = level;
+  // Remembered per board, a moment after it stops moving (not on every frame).
+  clearTimeout(viewSave);
+  const board = S.board?.id;
+  if (board) {
+    viewSave = window.setTimeout(() => {
+      try {
+        localStorage.setItem(`pb.view.${board}`, JSON.stringify({ x, y, z }));
+      } catch {}
+    }, 300);
   }
 }
+let viewSave = 0;
+let viewRaf = 0;
+/** applyView at the next frame (at most once per frame), for panning and pinching. */
+function viewSoon() {
+  if (!viewRaf)
+    viewRaf = requestAnimationFrame(() => {
+      viewRaf = 0;
+      applyView();
+    });
+}
 
-function zoomAt(sx: number, sy: number, factor: number) {
+
+function zoomAt(sx: number, sy: number, factor: number, soon = false) {
   const r = plane.getBoundingClientRect();
   const z = Math.min(3, Math.max(0.15, S.view.z * factor));
   const k = z / S.view.z;
   S.view.x = sx - r.left - (sx - r.left - S.view.x) * k;
   S.view.y = sy - r.top - (sy - r.top - S.view.y) * k;
   S.view.z = z;
-  applyView();
+  if (soon) viewSoon();
+  else applyView();
 }
 
 function fit() {
@@ -203,13 +225,22 @@ function inTray(p: Pin): boolean {
   return false;
 }
 
+/** Card heights, measured once per drag: reading offsetHeight after moving cards would make the
+ * browser lay out the page again on every move. */
+let sizeCache: Map<string, number> | null = null;
+
 function rect(p: Pin) {
   if (p.kind === "folder") {
     if (p.folded) return { x: p.x, y: p.y, w: FOLDED_W, h: FOLDED_H };
     return { x: p.x, y: p.y, w: p.w, h: p.h ?? FOLDER_H };
   }
-  const el = pinsEl.querySelector<HTMLElement>(`[data-id="${p.id}"]`);
-  return { x: p.x, y: p.y, w: p.w, h: el ? el.offsetHeight : 120 };
+  let h = sizeCache?.get(p.id);
+  if (h === undefined) {
+    const el = pinsEl.querySelector<HTMLElement>(`[data-id="${p.id}"]`);
+    h = el ? el.offsetHeight : 120;
+    sizeCache?.set(p.id, h);
+  }
+  return { x: p.x, y: p.y, w: p.w, h };
 }
 
 /** Where a pin's pushpin is (string ends there). Pins in a folded folder use the folder's. */
@@ -415,6 +446,7 @@ function render() {
 }
 
 function place(el: HTMLElement, p: Pin) {
+  el.style.translate = "";
   el.style.left = `${p.x}px`;
   el.style.top = `${p.y}px`;
   if (p.kind === "folder") {
@@ -493,11 +525,17 @@ function setStringMode(m: StringMode, quiet = false) {
  * plus the card's tilt. Cached per card while its text, size and tilt stay the same, so dragging
  * stays cheap. */
 type TextLines = { x: number; y: number; w: number; h: number; tilt: number; boxes: Box[] };
-const textCache = new Map<string, { key: string; tilt: number; boxes: Box[] }>();
-function textLines(pins: Pin[]): TextLines[] {
+const textCache = new Map<string, { key: string; tilt: number; boxes: Box[]; w: number; h: number }>();
+/** `measure: false` (while dragging): what was measured before, at the pins' current places. */
+function textLines(pins: Pin[], measure = true): TextLines[] {
   const out: TextLines[] = [];
   for (const p of pins) {
     if (p.kind === "folder" && !p.folded) continue; // an open folder's pins are measured themselves
+    const known = measure ? undefined : textCache.get(p.id);
+    if (known) {
+      if (known.boxes.length) out.push({ x: p.x, y: p.y, w: known.w, h: known.h, tilt: known.tilt, boxes: known.boxes });
+      continue;
+    }
     const el = pinsEl.querySelector<HTMLElement>(`[data-id="${p.id}"]`);
     if (!el) continue;
     const W = el.offsetWidth, H = el.offsetHeight;
@@ -531,7 +569,7 @@ function textLines(pins: Pin[]): TextLines[] {
           if (rw > 1 && rh > 1) boxes.push({ x: l, y: t, w: rw, h: rh });
         }
       }
-      c = { key, tilt, boxes };
+      c = { key, tilt, boxes, w: W, h: H };
       textCache.set(p.id, c);
     }
     if (c.boxes.length) out.push({ x: p.x, y: p.y, w: W, h: H, tilt: c.tilt, boxes: c.boxes });
@@ -539,12 +577,38 @@ function textLines(pins: Pin[]): TextLines[] {
   return out;
 }
 
+/** Pins being dragged right now (with what's in them), whose strings are drawn in the live layer. */
+let live: Set<string> | null = null;
+
+/** Draws every string again (and ends a drag's live drawing). */
 function drawStrings() {
+  live = null;
+  sizeCache = null;
+  liveSvg.innerHTML = "";
+  liveSvg.classList.remove("on");
+  paintStrings("all");
+}
+
+/** While dragging: the first call moves the strings tied to `moving` out of the main layer; every
+ * call redraws just those (and the string being pulled from a pushpin). */
+function drawLive(moving: Set<string>) {
+  if (!live) {
+    live = moving;
+    sizeCache ??= new Map();
+    liveSvg.classList.add("on");
+    paintStrings("static");
+  }
+  paintStrings("live");
+}
+
+function paintStrings(mode: "all" | "static" | "live") {
   const b = S.board!;
+  const moving = live ?? new Set<string>();
   const groups = new Map<string, { a: { x: number; y: number }; b: { x: number; y: number }; edges: Edge[] }>();
   for (const e of b.edges) {
     const a = anchor(e.from), c = anchor(e.to);
     if (!a || !c || a.id === c.id) continue;
+    if (mode !== "all" && (moving.has(a.id) || moving.has(c.id)) !== (mode === "live")) continue;
     const key = [a.id, c.id].sort().join("|");
     const g = groups.get(key) ?? { a, b: c, edges: [] };
     g.edges.push(e);
@@ -556,8 +620,24 @@ function drawStrings() {
   const obstacles: Box[] = b.pins.filter((p) => !p.inbox && !hidden(p) && !(p.kind === "folder" && !p.folded)).map(rect);
   // Strings on top that cross text are faded there (Settings → Board): a mask that's dark over each
   // line of text, blurred so the string fades out gradually instead of breaking off. The selected
-  // string stays fully visible.
-  const lines = stringMode === "top" && grid.fade ? textLines(b.pins.filter((p) => !p.inbox && !hidden(p))) : [];
+  // string stays fully visible. While dragging, the cards that move don't fade the strings that stay
+  // (they're drawn again on drop), and the moving strings use what was measured before the drag.
+  let lines: TextLines[] = [];
+  if (stringMode === "top" && grid.fade && groups.size) {
+    const cards = b.pins.filter((p) => !p.inbox && !hidden(p) && !(mode === "static" && moving.has(p.id)));
+    lines = textLines(cards, mode !== "live");
+  }
+  // Only the text near these strings matters (a smaller mask, and a smaller area to blur).
+  let area: Box | null = null;
+  if (mode === "live" && lines.length) {
+    const ends = [...groups.values()].flatMap((g) => [g.a, g.b]);
+    const M = 80;
+    const lx = Math.min(...ends.map((p) => p.x)) - M, ly = Math.min(...ends.map((p) => p.y)) - M;
+    const hx = Math.max(...ends.map((p) => p.x)) + M, hy = Math.max(...ends.map((p) => p.y)) + M;
+    area = { x: lx, y: ly, w: hx - lx, h: hy - ly };
+    lines = lines.filter((c) => c.x < hx && c.x + c.w > lx && c.y < hy && c.y + c.h > ly);
+  }
+  const sfx = mode === "live" ? "-live" : "";
   let fade = "";
   if (lines.length) {
     const PAD = 4, SOFT = 5, BIG = 1e6, M = 4 * SOFT + 20;
@@ -571,10 +651,13 @@ function drawStrings() {
           `</g>`,
       )
       .join("");
+    const m = area ?? { x: -BIG, y: -BIG, w: 2 * BIG, h: 2 * BIG };
+    // (x0…y1: where the blur works, no bigger than the mask.)
+    const fx = Math.max(x0, m.x), fy = Math.max(y0, m.y), fw = Math.min(x1, m.x + m.w) - fx, fh = Math.min(y1, m.y + m.h) - fy;
     fade =
-      `<filter id="fade-soft" filterUnits="userSpaceOnUse" x="${x0}" y="${y0}" width="${x1 - x0}" height="${y1 - y0}"><feGaussianBlur stdDeviation="${SOFT}"/></filter>` +
-      `<mask id="over-text" maskUnits="userSpaceOnUse" x="${-BIG}" y="${-BIG}" width="${2 * BIG}" height="${2 * BIG}">` +
-      `<rect x="${-BIG}" y="${-BIG}" width="${2 * BIG}" height="${2 * BIG}" fill="#fff"/><g filter="url(#fade-soft)" fill="#262626">${dark}</g></mask>`;
+      `<filter id="fade-soft${sfx}" filterUnits="userSpaceOnUse" x="${fx}" y="${fy}" width="${Math.max(1, fw)}" height="${Math.max(1, fh)}"><feGaussianBlur stdDeviation="${SOFT}"/></filter>` +
+      `<mask id="over-text${sfx}" maskUnits="userSpaceOnUse" x="${m.x}" y="${m.y}" width="${m.w}" height="${m.h}">` +
+      `<rect x="${m.x}" y="${m.y}" width="${m.w}" height="${m.h}" fill="#fff"/><g filter="url(#fade-soft${sfx})" fill="#262626">${dark}</g></mask>`;
   }
   let selected = "";
   for (const g of groups.values()) {
@@ -594,8 +677,15 @@ function drawStrings() {
       tags += `<g class="tag" data-edges="${ids}" transform="translate(${spot.x - w / 2},${spot.y - 11})"><rect width="${w}" height="22" rx="11"/><text x="${w / 2}" y="15">${esc(text)}</text></g>`;
     }
   }
-  out = fade ? `${fade}<g mask="url(#over-text)">${out}</g>${selected}` : out + selected;
-  if (rubber) out += `<path class="string rubber" d="${stringPath({ x: rubber.x1, y: rubber.y1 }, { x: rubber.x2, y: rubber.y2 }).d}"/>`;
+  out = fade ? `${fade}<g mask="url(#over-text${sfx})">${out}</g>${selected}` : out + selected;
+  if (mode === "live") {
+    if (rubber) out += `<path class="string rubber" d="${stringPath({ x: rubber.x1, y: rubber.y1 }, { x: rubber.x2, y: rubber.y2 }).d}"/>`;
+    // The moving strings' labels ride along on top (their click areas come back on drop).
+    liveSvg.innerHTML = out + `<g class="live-tags">${tags}</g>`;
+    if (S.edge && groups.size && [...groups.values()].some((g) => g.edges.some((e) => e.id === S.edge))) edgeTools();
+    return;
+  }
+  if (rubber && mode === "all") out += `<path class="string rubber" d="${stringPath({ x: rubber.x1, y: rubber.y1 }, { x: rubber.x2, y: rubber.y2 }).d}"/>`;
   svg.innerHTML = out;
   hitsSvg.innerHTML = hits;
   tagsSvg.innerHTML = tags;
@@ -1743,11 +1833,10 @@ plane.addEventListener("pointermove", (e) => {
     S.view.y += cy - pinch.cy;
     pinch.cx = cx;
     pinch.cy = cy;
-    zoomAt(cx, cy, factor);
+    zoomAt(cx, cy, factor, true);
     return;
   }
   if (!drag) return;
-  const z = S.view.z;
   switch (drag.kind) {
     case "pan":
       if (drag.armed) {
@@ -1761,10 +1850,41 @@ plane.addEventListener("pointermove", (e) => {
       S.view.x = drag.vx + e.clientX - drag.sx;
       S.view.y = drag.vy + e.clientY - drag.sy;
       if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 6) clearTimeout(longPress);
-      applyView();
+      viewSoon();
       break;
+    case "pins":
+    case "string":
+    case "resize":
+      // At most once per frame (phones send more moves than they show frames).
+      moveEv = e;
+      if (!moveRaf) moveRaf = requestAnimationFrame(flushMove);
+      break;
+    case "box": {
+      const x = Math.min(e.clientX, drag.sx), y = Math.min(e.clientY, drag.sy);
+      Object.assign(marquee.style, { left: `${x}px`, top: `${y}px`, width: `${Math.abs(e.clientX - drag.sx)}px`, height: `${Math.abs(e.clientY - drag.sy)}px` });
+      marquee.hidden = false;
+      break;
+    }
+  }
+});
+
+let moveEv: PointerEvent | null = null;
+let moveRaf = 0;
+/** Applies the latest pointer move of a drag (see the pointermove handler). */
+function flushMove() {
+  cancelAnimationFrame(moveRaf);
+  moveRaf = 0;
+  const e = moveEv;
+  moveEv = null;
+  if (e && drag) dragMove(e);
+}
+
+function dragMove(e: PointerEvent) {
+  if (!drag) return;
+  switch (drag.kind) {
     case "pins": {
       if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 4) return;
+      if (!drag.moved) sizeCache ??= new Map();
       const { dx, dy } = dragDelta(drag, e);
       drag.moved = true;
       clearTimeout(longPress);
@@ -1775,7 +1895,8 @@ plane.addEventListener("pointermove", (e) => {
         p.y = Math.round(s.y + dy);
         const el = pinsEl.querySelector<HTMLElement>(`[data-id="${id}"]`);
         if (el) {
-          place(el, p);
+          // Moved by the compositor (translate), not by layout: left/top stay until the drop.
+          el.style.translate = `${p.x - parseFloat(el.style.left || "0")}px ${p.y - parseFloat(el.style.top || "0")}px`;
           el.classList.add("dragging");
         }
       }
@@ -1783,32 +1904,28 @@ plane.addEventListener("pointermove", (e) => {
       $("trash").classList.toggle("drop-target", overTrash);
       if (overTrash) pinsEl.querySelectorAll(".drop-target").forEach((x) => x.classList.remove("drop-target"));
       else highlightDrop(e.clientX, e.clientY, drag.id);
-      drawStrings();
+      drawLive(new Set(drag.start.keys()));
       break;
     }
     case "string": {
       const a = anchor(drag.from)!;
       const w = toWorld(e.clientX, e.clientY);
       rubber = { x1: a.x, y1: a.y, x2: w.x, y2: w.y };
-      drawStrings();
+      drawLive(new Set());
       break;
     }
     case "resize": {
       const p = byId(drag.id)!;
+      const z = S.view.z;
       p.w = Math.max(220, Math.round(drag.w + (e.clientX - drag.sx) / z));
       p.h = Math.max(140, Math.round(drag.h + (e.clientY - drag.sy) / z));
       place(pinsEl.querySelector<HTMLElement>(`[data-id="${drag.id}"]`)!, p);
+      // The card's size changes, so its strings and text are measured again: a full redraw.
       drawStrings();
       break;
     }
-    case "box": {
-      const x = Math.min(e.clientX, drag.sx), y = Math.min(e.clientY, drag.sy);
-      Object.assign(marquee.style, { left: `${x}px`, top: `${y}px`, width: `${Math.abs(e.clientX - drag.sx)}px`, height: `${Math.abs(e.clientY - drag.sy)}px` });
-      marquee.hidden = false;
-      break;
-    }
   }
-});
+}
 
 /** How far dragged pins move (board units, whole numbers). Unless Alt is held, the dragged pins (as
  * one block) snap to the cards around them: in line with their edges or centres, or a small gap
@@ -1886,6 +2003,7 @@ plane.addEventListener("pointerup", async (e) => {
   pointers.delete(e.pointerId);
   if (pointers.size < 2) pinch = null;
   clearTimeout(longPress);
+  if (moveRaf) flushMove(); // the last move first
   const d = drag;
   drag = null;
   if (!d || !S.board) return;
@@ -1893,6 +2011,14 @@ plane.addEventListener("pointerup", async (e) => {
   switch (d.kind) {
     case "pins": {
       pinsEl.querySelectorAll(".dragging, .drop-target").forEach((x) => x.classList.remove("dragging", "drop-target"));
+      // Where the drag left them, for real now (not just shifted on screen), with all strings redrawn.
+      if (d.moved && !onTrash(e.clientX, e.clientY)) {
+        for (const id of d.start.keys()) {
+          const p = byId(id), el = pinsEl.querySelector<HTMLElement>(`[data-id="${id}"]`);
+          if (p && el) place(el, p);
+        }
+        drawStrings();
+      }
       if (!d.moved) {
         // A plain click (no drag) on one pin of a multi-selection selects just that pin.
         if (!d.additive && S.selected.size > 1) select([d.id]);
@@ -1950,11 +2076,11 @@ plane.addEventListener("pointerup", async (e) => {
     }
     case "string": {
       rubber = null;
+      drawStrings();
       const el = document.elementFromPoint(e.clientX, e.clientY)?.closest(".pin") as HTMLElement | null;
       const to = el?.dataset.id;
       if (to && to !== d.from) toggleString(d.from, to);
       else if (Math.hypot(e.clientX - d.sx, e.clientY - d.sy) < 5) startConnect(d.from, true); // a click on the pushpin
-      else drawStrings();
       break;
     }
     case "resize": {
@@ -1997,7 +2123,23 @@ document.addEventListener("visibilitychange", () => {
 plane.addEventListener("pointercancel", (e) => {
   pointers.delete(e.pointerId);
   pinch = null;
+  cancelAnimationFrame(moveRaf);
+  moveRaf = 0;
+  moveEv = null;
+  // A drag the system took away (e.g. a gesture): the pins go back where they were.
+  if (drag?.kind === "pins" && drag.moved) {
+    for (const [id, s0] of drag.start) {
+      const p = byId(id), el = pinsEl.querySelector<HTMLElement>(`[data-id="${id}"]`);
+      if (p) Object.assign(p, s0);
+      if (p && el) {
+        place(el, p);
+        el.classList.remove("dragging");
+      }
+    }
+  }
+  const hadDrag = !!drag;
   drag = null;
+  if (hadDrag && S.board) drawStrings();
   plane.classList.remove("box-armed");
   rubber = null;
   marquee.hidden = true;

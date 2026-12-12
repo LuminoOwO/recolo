@@ -4,6 +4,18 @@ Versions: a release with bug fixes only raises the last number (0.2.0 → 0.2.1)
 bigger changes raise the middle one (0.2.x → 0.3.0). Each version's section here becomes the
 text of its GitHub release.
 
+## [0.6.1] - 2026-12-12
+
+### Fixed
+- **Dragging is smooth again, especially on Android.** While pins are dragged, only the strings
+  tied to them are drawn again (in their own layer); the other strings stay untouched, and cards
+  move on the graphics chip instead of being laid out again. Moves are handled once per frame.
+  On the Android test device a drag went from about 15 to 50–60 frames per second.
+- **Strings (and sometimes cards) no longer flicker or vanish for a moment while dragging.** Every
+  move used to redraw the whole string layer, and the phone showed half-drawn frames.
+- Panning and pinching update the board once per frame, and the view is saved a moment after it
+  stops instead of on every move.
+
 ## [0.6.0] - 2026-12-12
 
 ### New

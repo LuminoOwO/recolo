@@ -1,6 +1,6 @@
 [package]
 name = "recolo-app"
-version = "0.6.0"
+version = "0.6.1"
 description = "Recolo: a cork board for your projects and everyday life"
 edition = "2021"
 license = "MIT"
