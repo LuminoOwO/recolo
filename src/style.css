@@ -78,9 +78,12 @@ button { font: var(--font); }
   cursor: grab;
   background-color: var(--cork);
   /* --cork-tex: a painted cork tile (cork.ts) that moves and scales with the board (applyView). */
-  background-image: var(--cork-tex, none), radial-gradient(ellipse at 50% 40%, transparent 55%, var(--vignette) 100%);
-  background-size: 512px 512px, auto;
+  background-image: radial-gradient(ellipse at 50% 40%, transparent 55%, var(--vignette) 100%);
 }
+/* The cork texture (--cork-tex, a painted tile from cork.ts) lives on the board itself, so it moves
+   and zooms with it on the graphics chip: panning doesn't paint the whole screen again. It reaches
+   65536 px each way from the board's origin (whole tiles, so the pattern lines up with it). */
+#cork { position: absolute; left: -65536px; top: -65536px; width: 131072px; height: 131072px; z-index: -1; pointer-events: none; background-color: var(--cork); background-image: var(--cork-tex, none); background-size: 512px 512px; }
 /* Light falling across the wall from the top left. */
 #plane::before {
   content: "";

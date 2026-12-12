@@ -9,7 +9,7 @@ import { openSettings, syncLine, watchSync } from "./settings";
 import type { Board, BoardSummary, Edge, Found, Kind, Pin, Shared } from "./types";
 import { COLORS, FOLDED_H, FOLDED_W, FOLDER_H } from "./types";
 import { icons } from "./icons";
-import { applyCork, CORK_TILE } from "./cork";
+import { applyCork } from "./cork";
 import { openPlayer, openViewer } from "./viewer";
 import { closeDialog, closeMenu, confirmBox, dialog, esc, h, menu, toast } from "./ui";
 
@@ -45,7 +45,7 @@ const app = document.getElementById("app")!;
 app.innerHTML = `
 <div id="plane" tabindex="0" aria-label="Board">
   <div id="grid" hidden></div>
-  <div id="world"><svg id="hits" aria-hidden="true"></svg><svg id="strings" aria-hidden="true"></svg><svg id="strings-live" class="strings-live" aria-hidden="true"></svg><div id="pins"></div><svg id="tags" aria-hidden="true"></svg><svg id="guides" aria-hidden="true"></svg></div>
+  <div id="world"><div id="cork"></div><svg id="hits" aria-hidden="true"></svg><svg id="strings" aria-hidden="true"></svg><svg id="strings-live" class="strings-live" aria-hidden="true"></svg><div id="pins"></div><svg id="tags" aria-hidden="true"></svg><svg id="guides" aria-hidden="true"></svg></div>
   <div id="marquee" hidden></div>
 </div>
 <div class="hud hud-tl">
@@ -141,10 +141,6 @@ function applyView() {
     gridEl.style.backgroundPosition = `${x}px ${y}px`;
   }
   sharpenSoon(z);
-  // The cork moves and scales with the board.
-  const tile = CORK_TILE * z;
-  plane.style.backgroundSize = `${tile}px ${tile}px, auto`;
-  plane.style.backgroundPosition = `${x}px ${y}px, 0 0`;
   const level = `${Math.round(z * 100)}%`;
   if (zLevel.textContent !== level) zLevel.textContent = level;
   // Remembered per board, a moment after it stops moving (not on every frame).
@@ -525,17 +521,11 @@ function setStringMode(m: StringMode, quiet = false) {
  * plus the card's tilt. Cached per card while its text, size and tilt stay the same, so dragging
  * stays cheap. */
 type TextLines = { x: number; y: number; w: number; h: number; tilt: number; boxes: Box[] };
-const textCache = new Map<string, { key: string; tilt: number; boxes: Box[]; w: number; h: number }>();
-/** `measure: false` (while dragging): what was measured before, at the pins' current places. */
-function textLines(pins: Pin[], measure = true): TextLines[] {
+const textCache = new Map<string, { key: string; tilt: number; boxes: Box[] }>();
+function textLines(pins: Pin[]): TextLines[] {
   const out: TextLines[] = [];
   for (const p of pins) {
     if (p.kind === "folder" && !p.folded) continue; // an open folder's pins are measured themselves
-    const known = measure ? undefined : textCache.get(p.id);
-    if (known) {
-      if (known.boxes.length) out.push({ x: p.x, y: p.y, w: known.w, h: known.h, tilt: known.tilt, boxes: known.boxes });
-      continue;
-    }
     const el = pinsEl.querySelector<HTMLElement>(`[data-id="${p.id}"]`);
     if (!el) continue;
     const W = el.offsetWidth, H = el.offsetHeight;
@@ -569,7 +559,7 @@ function textLines(pins: Pin[], measure = true): TextLines[] {
           if (rw > 1 && rh > 1) boxes.push({ x: l, y: t, w: rw, h: rh });
         }
       }
-      c = { key, tilt, boxes, w: W, h: H };
+      c = { key, tilt, boxes };
       textCache.set(p.id, c);
     }
     if (c.boxes.length) out.push({ x: p.x, y: p.y, w: W, h: H, tilt: c.tilt, boxes: c.boxes });
@@ -579,36 +569,56 @@ function textLines(pins: Pin[], measure = true): TextLines[] {
 
 /** Pins being dragged right now (with what's in them), whose strings are drawn in the live layer. */
 let live: Set<string> | null = null;
+/** The live layer's outline during a drag: snapped to a coarse grid and only ever growing, so the
+ * graphics chip keeps its tiles from frame to frame instead of making new ones for every move. */
+let liveBounds: Box | null = null;
+/** Strings that just stopped moving: they don't fade over text while they move (that mask would have
+ * to be worked out again for every frame), so after the drop their fade comes in softly. `begin` is a
+ * time on the string layer's SVG clock, so redrawing in the meantime doesn't restart it. */
+let settle: { ids: Set<string>; begin: number; until: number } | null = null;
+const SETTLE_S = 0.25;
+
+/** Call before drawStrings() when a drag ends: lets the moved strings' fade come in softly. */
+function settleLive() {
+  if (!live?.size) return;
+  settle = { ids: live, begin: svg.getCurrentTime(), until: performance.now() + SETTLE_S * 1000 + 100 };
+}
 
 /** Draws every string again (and ends a drag's live drawing). */
 function drawStrings() {
   live = null;
+  liveBounds = null;
   sizeCache = null;
   liveSvg.innerHTML = "";
   liveSvg.classList.remove("on");
   paintStrings("all");
 }
 
-/** While dragging: the first call moves the strings tied to `moving` out of the main layer; every
- * call redraws just those (and the string being pulled from a pushpin). */
+/** While dragging: the first call hides the strings tied to `moving` in the main layer (just those
+ * lines, nothing else is drawn again); every call redraws them in the live layer (and the string
+ * being pulled from a pushpin). */
 function drawLive(moving: Set<string>) {
   if (!live) {
     live = moving;
     sizeCache ??= new Map();
     liveSvg.classList.add("on");
-    paintStrings("static");
+    for (const layer of [svg, tagsSvg, hitsSvg])
+      for (const el of layer.querySelectorAll("[data-ends]")) {
+        const [a, b] = el.getAttribute("data-ends")!.split(" ");
+        if (moving.has(a) || moving.has(b)) el.setAttribute("visibility", "hidden");
+      }
   }
   paintStrings("live");
 }
 
-function paintStrings(mode: "all" | "static" | "live") {
+function paintStrings(mode: "all" | "live") {
   const b = S.board!;
   const moving = live ?? new Set<string>();
-  const groups = new Map<string, { a: { x: number; y: number }; b: { x: number; y: number }; edges: Edge[] }>();
+  const groups = new Map<string, { a: { x: number; y: number; id: string }; b: { x: number; y: number; id: string }; edges: Edge[] }>();
   for (const e of b.edges) {
     const a = anchor(e.from), c = anchor(e.to);
     if (!a || !c || a.id === c.id) continue;
-    if (mode !== "all" && (moving.has(a.id) || moving.has(c.id)) !== (mode === "live")) continue;
+    if (mode === "live" && !moving.has(a.id) && !moving.has(c.id)) continue;
     const key = [a.id, c.id].sort().join("|");
     const g = groups.get(key) ?? { a, b: c, edges: [] };
     g.edges.push(e);
@@ -623,21 +633,10 @@ function paintStrings(mode: "all" | "static" | "live") {
   // string stays fully visible. While dragging, the cards that move don't fade the strings that stay
   // (they're drawn again on drop), and the moving strings use what was measured before the drag.
   let lines: TextLines[] = [];
-  if (stringMode === "top" && grid.fade && groups.size) {
-    const cards = b.pins.filter((p) => !p.inbox && !hidden(p) && !(mode === "static" && moving.has(p.id)));
-    lines = textLines(cards, mode !== "live");
+  if (stringMode === "top" && grid.fade && groups.size && mode !== "live") {
+    lines = textLines(b.pins.filter((p) => !p.inbox && !hidden(p)));
   }
-  // Only the text near these strings matters (a smaller mask, and a smaller area to blur).
-  let area: Box | null = null;
-  if (mode === "live" && lines.length) {
-    const ends = [...groups.values()].flatMap((g) => [g.a, g.b]);
-    const M = 80;
-    const lx = Math.min(...ends.map((p) => p.x)) - M, ly = Math.min(...ends.map((p) => p.y)) - M;
-    const hx = Math.max(...ends.map((p) => p.x)) + M, hy = Math.max(...ends.map((p) => p.y)) + M;
-    area = { x: lx, y: ly, w: hx - lx, h: hy - ly };
-    lines = lines.filter((c) => c.x < hx && c.x + c.w > lx && c.y < hy && c.y + c.h > ly);
-  }
-  const sfx = mode === "live" ? "-live" : "";
+  const settling = settle && performance.now() < settle.until ? settle : (settle = null);
   let fade = "";
   if (lines.length) {
     const PAD = 4, SOFT = 5, BIG = 1e6, M = 4 * SOFT + 20;
@@ -651,35 +650,51 @@ function paintStrings(mode: "all" | "static" | "live") {
           `</g>`,
       )
       .join("");
-    const m = area ?? { x: -BIG, y: -BIG, w: 2 * BIG, h: 2 * BIG };
-    // (x0…y1: where the blur works, no bigger than the mask.)
-    const fx = Math.max(x0, m.x), fy = Math.max(y0, m.y), fw = Math.min(x1, m.x + m.w) - fx, fh = Math.min(y1, m.y + m.h) - fy;
+    const mask = (id: string, extra = "") =>
+      `<mask id="${id}" maskUnits="userSpaceOnUse" x="${-BIG}" y="${-BIG}" width="${2 * BIG}" height="${2 * BIG}">` +
+      `<rect x="${-BIG}" y="${-BIG}" width="${2 * BIG}" height="${2 * BIG}" fill="#fff"/><g filter="url(#fade-soft)" fill="#262626">${extra}${dark}</g></mask>`;
     fade =
-      `<filter id="fade-soft${sfx}" filterUnits="userSpaceOnUse" x="${fx}" y="${fy}" width="${Math.max(1, fw)}" height="${Math.max(1, fh)}"><feGaussianBlur stdDeviation="${SOFT}"/></filter>` +
-      `<mask id="over-text${sfx}" maskUnits="userSpaceOnUse" x="${m.x}" y="${m.y}" width="${m.w}" height="${m.h}">` +
-      `<rect x="${m.x}" y="${m.y}" width="${m.w}" height="${m.h}" fill="#fff"/><g filter="url(#fade-soft${sfx})" fill="#262626">${dark}</g></mask>`;
+      `<filter id="fade-soft" filterUnits="userSpaceOnUse" x="${x0}" y="${y0}" width="${x1 - x0}" height="${y1 - y0}"><feGaussianBlur stdDeviation="${SOFT}"/></filter>` +
+      mask("over-text") +
+      (settling ? mask("over-text-settle", `<animate attributeName="opacity" from="0" to="1" begin="${settling.begin}s" dur="${SETTLE_S}s" fill="freeze"/>`) : "");
   }
+  let settled = "";
   let selected = "";
   for (const g of groups.values()) {
     // On top of the cards the string stops at the pushpin's rim, so it looks tied around the pin.
     const { d, at } = stringPath(g.a, g.b, stringMode === "top" ? 8 : 0);
     const sel = g.edges.some((e) => e.id === S.edge);
     const ids = g.edges.map((e) => e.id).join(" ");
-    hits += `<path class="hit" d="${d}" data-edges="${ids}"/>`;
-    if (sel) selected += `<path class="shadow" d="${d}"/><path class="string sel" d="${d}"/>`;
-    else out += `<path class="shadow" d="${d}"/><path class="string" d="${d}"/>`;
+    // data-ends: the pins it's tied to (a drag hides it here while it's drawn in the live layer).
+    const ends = `data-ends="${g.a.id} ${g.b.id}"`;
+    hits += `<path class="hit" d="${d}" data-edges="${ids}" ${ends}/>`;
+    const pair = (cls: string) => `<path class="shadow" d="${d}" ${ends}/><path class="${cls}" d="${d}" ${ends}/>`;
+    if (sel) selected += pair("string sel");
+    else if (settling && (settling.ids.has(g.a.id) || settling.ids.has(g.b.id))) settled += pair("string");
+    else out += pair("string");
     const labels = g.edges.map((e) => e.label).filter(Boolean) as string[];
     const text = labels.length ? labels.join(", ") : g.edges.length > 1 ? `×${g.edges.length}` : "";
     if (text) {
       const w = Math.min(220, text.length * 7 + 18);
       const spot = labelSpot(at, w, 22, obstacles);
       obstacles.push({ x: spot.x - w / 2, y: spot.y - 11, w, h: 22 });
-      tags += `<g class="tag" data-edges="${ids}" transform="translate(${spot.x - w / 2},${spot.y - 11})"><rect width="${w}" height="22" rx="11"/><text x="${w / 2}" y="15">${esc(text)}</text></g>`;
+      tags += `<g class="tag" data-edges="${ids}" ${ends} transform="translate(${spot.x - w / 2},${spot.y - 11})"><rect width="${w}" height="22" rx="11"/><text x="${w / 2}" y="15">${esc(text)}</text></g>`;
     }
   }
-  out = fade ? `${fade}<g mask="url(#over-text${sfx})">${out}</g>${selected}` : out + selected;
+  out = fade ? `${fade}<g mask="url(#over-text)">${out}</g>${settled ? `<g mask="url(#over-text-settle)">${settled}</g>` : ""}${selected}` : out + settled + selected;
   if (mode === "live") {
     if (rubber) out += `<path class="string rubber" d="${stringPath({ x: rubber.x1, y: rubber.y1 }, { x: rubber.x2, y: rubber.y2 }).d}"/>`;
+    const ends: { x: number; y: number }[] = [...groups.values()].flatMap((g) => [g.a, g.b]);
+    if (rubber) ends.push({ x: rubber.x1, y: rubber.y1 }, { x: rubber.x2, y: rubber.y2 });
+    if (ends.length) {
+      const G = 256, M = 120; // (M: the strings' sag, shadows and labels)
+      const lx = Math.floor((Math.min(...ends.map((p) => p.x)) - M) / G) * G, ly = Math.floor((Math.min(...ends.map((p) => p.y)) - M) / G) * G;
+      const hx = Math.ceil((Math.max(...ends.map((p) => p.x)) + M) / G) * G, hy = Math.ceil((Math.max(...ends.map((p) => p.y)) + M) / G) * G;
+      const o = liveBounds;
+      liveBounds = o ? { x: Math.min(o.x, lx), y: Math.min(o.y, ly), w: Math.max(o.x + o.w, hx) - Math.min(o.x, lx), h: Math.max(o.y + o.h, hy) - Math.min(o.y, ly) } : { x: lx, y: ly, w: hx - lx, h: hy - ly };
+      const lb = liveBounds;
+      out = `<rect class="bounds" x="${lb.x}" y="${lb.y}" width="${lb.w}" height="${lb.h}" fill="transparent"/>` + out;
+    }
     // The moving strings' labels ride along on top (their click areas come back on drop).
     liveSvg.innerHTML = out + `<g class="live-tags">${tags}</g>`;
     if (S.edge && groups.size && [...groups.values()].some((g) => g.edges.some((e) => e.id === S.edge))) edgeTools();
@@ -1920,8 +1935,8 @@ function dragMove(e: PointerEvent) {
       p.w = Math.max(220, Math.round(drag.w + (e.clientX - drag.sx) / z));
       p.h = Math.max(140, Math.round(drag.h + (e.clientY - drag.sy) / z));
       place(pinsEl.querySelector<HTMLElement>(`[data-id="${drag.id}"]`)!, p);
-      // The card's size changes, so its strings and text are measured again: a full redraw.
-      drawStrings();
+      // Only the folder's own strings move (its pushpin sits in the middle of its top edge).
+      drawLive(new Set([drag.id]));
       break;
     }
   }
@@ -2017,6 +2032,7 @@ plane.addEventListener("pointerup", async (e) => {
           const p = byId(id), el = pinsEl.querySelector<HTMLElement>(`[data-id="${id}"]`);
           if (p && el) place(el, p);
         }
+        settleLive();
         drawStrings();
       }
       if (!d.moved) {
@@ -2085,6 +2101,8 @@ plane.addEventListener("pointerup", async (e) => {
     }
     case "resize": {
       const p = byId(d.id)!;
+      settleLive();
+      drawStrings();
       run(() => api.updatePin(b, d.id, { w: p.w, h: p.h }));
       break;
     }
@@ -2136,6 +2154,11 @@ plane.addEventListener("pointercancel", (e) => {
         el.classList.remove("dragging");
       }
     }
+  }
+  if (drag?.kind === "resize") {
+    const p = byId(drag.id), el = pinsEl.querySelector<HTMLElement>(`[data-id="${drag.id}"]`);
+    if (p) Object.assign(p, { w: drag.w, h: drag.h });
+    if (p && el) place(el, p);
   }
   const hadDrag = !!drag;
   drag = null;

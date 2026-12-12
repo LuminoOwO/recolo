@@ -4,6 +4,19 @@ Versions: a release with bug fixes only raises the last number (0.2.0 → 0.2.1)
 bigger changes raise the middle one (0.2.x → 0.3.0). Each version's section here becomes the
 text of its GitHub release.
 
+## [0.6.2] - 2026-12-12
+
+### Fixed
+- **Resizing a folder no longer makes its strings flicker.** Resizing now uses the same live
+  string layer as dragging, so only the folder's own strings are redrawn while you pull.
+- **Panning is much smoother on Android.** The cork texture now moves with the board instead of
+  being repainted across the whole screen on every frame (on the test device the slowest tenth
+  of frames went from about 44 ms to 26 ms).
+- **Dragging folders is faster.** While they move, strings are drawn without the soft fade over
+  text, and the fade comes back gently when you drop.
+- **No more hitch at the start of a drag.** Starting a drag just hides the strings that move
+  instead of redrawing all of them.
+
 ## [0.6.1] - 2026-12-12
 
 ### Fixed
