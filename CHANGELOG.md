@@ -4,6 +4,27 @@ Versions: a release with bug fixes only raises the last number (0.2.0 → 0.2.1)
 bigger changes raise the middle one (0.2.x → 0.3.0). Each version's section here becomes the
 text of its GitHub release.
 
+## [0.6.0] - 2026-12-12
+
+### New
+- **Search all boards:** Ctrl+F, / or the magnifier at the top. Finds notes, titles, links and
+  file names on every board (this board's hits first); Enter or a click opens the board and
+  shows the pin, even inside a folded folder or the From Claude tray.
+- **Share to Recolo on Android:** links, text, pictures, videos and other files from any app's
+  share menu land on the open board, each in a free spot. Links get the shared page's title.
+- **Download media and files:** "Save a copy…" in a picture's or file's menu (or Ctrl+S). The
+  desktop app asks where; Android saves to Download/Recolo; the web page downloads it.
+- **Files can be copied into a board:** on Android and on the web page the File button opens the
+  system's file picker and copies the files into the board, so they sync to your other devices.
+  Videos become video cards, pictures picture cards.
+- **Desktop: real file dialogs.** The File button opens the system's dialog to pin files; the
+  cork's menu adds "Folder on this computer…" and "Copy files into the board…". (No dialog
+  available? Typing a path still works.)
+
+### Changed
+- The server keeps any kind of file now (up to 512 MB). Files that aren't pictures or media are
+  always downloaded, never shown in the page.
+
 ## [0.5.1] - 2026-12-11
 
 ### Changed

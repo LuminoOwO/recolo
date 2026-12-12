@@ -181,6 +181,11 @@ fn open_pin(handle: tauri::AppHandle, app: State<App>, board: String, id: String
             let f = app.store.assets_dir(&board).join(p.asset.as_deref().unwrap_or(""));
             opener.open_path(f.to_string_lossy(), None::<&str>).map_err(|x| x.to_string())
         }
+        // A file the board carries: open the copy in its assets.
+        Kind::File if p.asset.is_some() => {
+            let f = app.store.asset_path(&board, p.asset.as_deref().unwrap_or("")).ok_or("the file isn't on this device yet (it comes with the next sync)")?;
+            opener.open_path(f.to_string_lossy(), None::<&str>).map_err(|x| x.to_string())
+        }
         Kind::File | Kind::Dir => {
             let path = p.path.clone().unwrap_or_default();
             if !Path::new(&path).exists() {
@@ -190,6 +195,245 @@ fn open_pin(handle: tauri::AppHandle, app: State<App>, board: String, id: String
         }
         _ => Ok(()),
     }
+}
+
+/// Native "open" dialog (desktop): the chosen files or folders; nothing when cancelled.
+#[tauri::command]
+async fn pick_paths(title: String, folders: bool) -> Res<Vec<String>> {
+    #[cfg(desktop)]
+    {
+        let d = rfd::AsyncFileDialog::new().set_title(&title);
+        let picked = if folders { d.pick_folders().await } else { d.pick_files().await };
+        Ok(picked.unwrap_or_default().into_iter().map(|f| f.path().to_string_lossy().to_string()).collect())
+    }
+    #[cfg(mobile)]
+    {
+        let _ = (title, folders);
+        Err("not on phones".into())
+    }
+}
+
+/// Copies files on this device into the board (desktop: chosen in a dialog; phones: shared from
+/// other apps). Pictures become picture pins, everything else file pins that carry the file.
+#[tauri::command]
+fn import_local(app: State<App>, board: String, paths: Vec<String>, x: f64, y: f64, parent: Option<String>) -> Res<Change> {
+    let mut last = None;
+    for (i, path) in paths.iter().enumerate() {
+        let off = i as f64 * 30.0;
+        last = Some(ops::import_local(&app.store, &board, Path::new(path), Some(x + off), Some(y + off), parent.clone(), "app").map_err(e)?);
+    }
+    last.ok_or_else(|| "no files".into())
+}
+
+/// Where files picked in the page wait while their parts come in.
+fn upload_file(handle: &tauri::AppHandle, id: &str) -> Res<std::path::PathBuf> {
+    if id.is_empty() || id.len() > 40 || !id.chars().all(|c| c.is_ascii_alphanumeric()) {
+        return Err("bad upload id".into());
+    }
+    let dir = handle.path().app_cache_dir().map_err(|x| x.to_string())?.join("uploads");
+    std::fs::create_dir_all(&dir).map_err(|x| x.to_string())?;
+    Ok(dir.join(id))
+}
+
+/// One part of a file picked in the page (phones: with the file chooser), base64. Android's IPC
+/// only carries JSON, so files come in parts instead of one raw body. Returns the size so far.
+#[tauri::command]
+async fn upload_part(handle: tauri::AppHandle, id: String, offset: u64, data: String) -> Res<u64> {
+    use base64::Engine;
+    use std::io::Write;
+    let f = upload_file(&handle, &id)?;
+    let bytes = base64::engine::general_purpose::STANDARD.decode(data.as_bytes()).map_err(|x| x.to_string())?;
+    if offset == 0 {
+        // Leftovers of uploads that never finished.
+        if let Ok(list) = std::fs::read_dir(f.parent().unwrap_or(Path::new("."))) {
+            for old in list.flatten() {
+                let stale = old.metadata().and_then(|m| m.modified()).map(|t| t.elapsed().map(|d| d.as_secs() > 3600).unwrap_or(false)).unwrap_or(false);
+                if stale {
+                    let _ = std::fs::remove_file(old.path());
+                }
+            }
+        }
+    }
+    let have = if offset == 0 { 0 } else { std::fs::metadata(&f).map(|m| m.len()).unwrap_or(0) };
+    if have != offset {
+        return Err("a part of the file went missing; try again".into());
+    }
+    let mut out = std::fs::OpenOptions::new().create(true).append(offset != 0).write(true).truncate(offset == 0).open(&f).map_err(|x| x.to_string())?;
+    out.write_all(&bytes).map_err(|x| x.to_string())?;
+    Ok(offset + bytes.len() as u64)
+}
+
+/// The last step of an upload: the file goes into the board (a picture card or a file card).
+#[tauri::command]
+async fn upload_done(handle: tauri::AppHandle, id: String, board: String, name: String, x: f64, y: f64, parent: Option<String>) -> Res<Change> {
+    let f = upload_file(&handle, &id)?;
+    let bytes = std::fs::read(&f).map_err(|x| x.to_string());
+    let _ = std::fs::remove_file(&f);
+    let app = handle.state::<App>();
+    ops::import_file(&app.store, &board, &name, &bytes?, Some(x), Some(y), parent.filter(|p| !p.is_empty()), "app").map_err(e)
+}
+
+/// Saves a copy of a pin's picture or file. Desktop: asks where (a save dialog); phones: into
+/// Download/Recolo. Returns where it went ("" when the dialog was cancelled).
+#[tauri::command]
+async fn save_copy(handle: tauri::AppHandle, board: String, id: String) -> Res<String> {
+    let app = handle.state::<App>();
+    let b = app.store.load(&board).map_err(e)?;
+    let p = b.pin(&id).ok_or("no such pin")?.clone();
+    // What to save: the board's copy, or (pictures from the web) the address.
+    let (bytes, name) = match (&p.asset, &p.url) {
+        (Some(a), _) => {
+            let f = app.store.asset_path(&board, a).ok_or("the file isn't on this device yet (it comes with the next sync)")?;
+            (std::fs::read(&f).map_err(|x| x.to_string())?, nice_name(&p, a))
+        }
+        (None, Some(url)) if p.kind == Kind::Image => {
+            let url = url.clone();
+            let bytes = tauri::async_runtime::spawn_blocking(move || -> Result<Vec<u8>, String> {
+                let mut r = ureq::get(&url).call().map_err(|x| x.to_string())?;
+                r.body_mut().with_config().limit(256 << 20).read_to_vec().map_err(|x| x.to_string())
+            })
+            .await
+            .map_err(|x| x.to_string())??;
+            let from_url = url_file_name(p.url.as_deref().unwrap_or(""));
+            let name = nice_name(&p, &from_url);
+            (bytes, name)
+        }
+        _ => return Err("only pictures and files the board carries can be saved".into()),
+    };
+    #[cfg(desktop)]
+    let dest = {
+        let mut d = rfd::AsyncFileDialog::new().set_title("Save a copy").set_file_name(&name);
+        if let Ok(dir) = handle.path().download_dir() {
+            d = d.set_directory(dir);
+        }
+        let Some(f) = d.save_file().await else { return Ok(String::new()) };
+        f.path().to_path_buf()
+    };
+    #[cfg(mobile)]
+    let dest = {
+        let dir = PathBuf::from("/storage/emulated/0/Download/Recolo");
+        std::fs::create_dir_all(&dir).map_err(|x| format!("{}: {x}", dir.display()))?;
+        free_name(&dir, &name)
+    };
+    std::fs::write(&dest, bytes).map_err(|x| format!("{}: {x}", dest.display()))?;
+    Ok(dest.display().to_string())
+}
+
+/// A file name for a saved copy: the pin's title if it looks like one, else the stored name
+/// without its fingerprint (`cat-1a2b3c4d.png` → `cat.png`).
+fn nice_name(p: &Pin, stored: &str) -> String {
+    let ext = Path::new(stored).extension().map(|x| x.to_string_lossy().to_string());
+    let title = p.title.trim();
+    if !title.is_empty() && Path::new(title).extension().is_some() && !title.contains(['/', '\\']) {
+        return title.to_string();
+    }
+    let stem = Path::new(stored).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "picture".into());
+    let stem = match stem.rsplit_once('-') {
+        Some((a, fp)) if fp.len() == 8 && fp.bytes().all(|b| b.is_ascii_hexdigit()) => a.to_string(),
+        _ => stem,
+    };
+    let base = if title.is_empty() || title.contains(['/', '\\']) { stem } else { title.to_string() };
+    match ext {
+        Some(x) => format!("{base}.{x}"),
+        None => base,
+    }
+}
+
+/// The last part of a web address, as a file name.
+fn url_file_name(url: &str) -> String {
+    let path = url.split(['?', '#']).next().unwrap_or("");
+    let last = percent_decode(path.rsplit('/').next().unwrap_or(""));
+    if last.contains('.') { last } else { format!("{}.jpg", if last.is_empty() { "picture" } else { &last }) }
+}
+
+/// `name`, or `name (2)` etc. if a file with that name is already in `dir`.
+#[cfg_attr(desktop, allow(dead_code))]
+fn free_name(dir: &Path, name: &str) -> PathBuf {
+    let p = Path::new(name);
+    let stem = p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "file".into());
+    let ext = p.extension().map(|x| format!(".{}", x.to_string_lossy())).unwrap_or_default();
+    let mut out = dir.join(name);
+    let mut n = 2;
+    while out.exists() {
+        out = dir.join(format!("{stem} ({n}){ext}"));
+        n += 1;
+    }
+    out
+}
+
+/// Pins on all boards whose title, text, address or path contain all the words.
+#[tauri::command]
+fn search(app: State<App>, query: String) -> Res<Vec<recolo_core::Found>> {
+    app.store.search(&query, None).map_err(e)
+}
+
+/// Things other apps shared to Recolo (Android's share menu). Our MainActivity writes each share
+/// as `<n>.json` (+ the shared files) into the app's `share-inbox` folder; this hands them to the
+/// page once and removes the notes (the files are removed once imported).
+#[derive(Serialize, serde::Deserialize, Default)]
+struct Shared {
+    #[serde(default)]
+    text: String,
+    #[serde(default)]
+    subject: String,
+    #[serde(default)]
+    files: Vec<SharedFile>,
+}
+#[derive(Serialize, serde::Deserialize)]
+struct SharedFile {
+    path: String,
+    name: String,
+    #[serde(default)]
+    mime: String,
+}
+
+#[tauri::command]
+fn take_shared(handle: tauri::AppHandle) -> Vec<Shared> {
+    let _ = &handle;
+    #[cfg(mobile)]
+    {
+        // One at a time, so a share is never handed out twice.
+        static TAKING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _one = TAKING.lock().unwrap_or_else(|p| p.into_inner());
+        let mut out = Vec::new();
+        for dir in share_inboxes(&handle) {
+            let Ok(rd) = std::fs::read_dir(&dir) else { continue };
+            // Shared files already copied into a board (an hour is plenty): gone.
+            let rd: Vec<_> = rd.filter_map(|e| e.ok()).collect();
+            for e in &rd {
+                let old = e.metadata().ok().and_then(|m| m.modified().ok()).and_then(|t| t.elapsed().ok()).is_some_and(|age| age.as_secs() > 3600);
+                if old && e.path().is_dir() {
+                    let _ = std::fs::remove_dir_all(e.path());
+                }
+            }
+            let mut notes: Vec<PathBuf> = rd.iter().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "json")).collect();
+            notes.sort();
+            for n in notes {
+                if let Ok(s) = std::fs::read_to_string(&n).map_err(|_| ()).and_then(|t| serde_json::from_str::<Shared>(&t).map_err(|_| ())) {
+                    out.push(s);
+                }
+                let _ = std::fs::remove_file(&n);
+            }
+        }
+        out
+    }
+    #[cfg(desktop)]
+    Vec::new()
+}
+
+/// Where MainActivity puts shared things (`filesDir/share-inbox`), seen from Rust.
+#[cfg(mobile)]
+fn share_inboxes(handle: &tauri::AppHandle) -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if let Ok(d) = handle.path().app_data_dir() {
+        dirs.push(d.join("share-inbox"));
+        if let Some(parent) = d.parent() {
+            dirs.push(parent.join("files").join("share-inbox"));
+        }
+    }
+    dirs.push(PathBuf::from(format!("/data/data/{}/files/share-inbox", handle.config().identifier)));
+    dirs.dedup();
+    dirs
 }
 
 /// Shows a file in its folder.
@@ -437,7 +681,14 @@ fn pinned_file_response(store: &Store, video: &video::Video, req: &tauri::http::
         return bad(400);
     }
     let Ok(b) = store.load(board) else { return bad(404) };
-    let Some(path) = b.pin(id).filter(|p| p.kind == Kind::File).and_then(|p| p.path.clone()) else { return bad(404) };
+    // The file it points to, or the copy the board carries.
+    let Some(path) = b
+        .pin(id)
+        .filter(|p| p.kind == Kind::File)
+        .and_then(|p| p.path.clone().or_else(|| p.asset.as_deref().and_then(|a| store.asset_path(board, a)).map(|f| f.to_string_lossy().to_string())))
+    else {
+        return bad(404);
+    };
     let Some(mut mime) = media_type(&path) else { return bad(403) };
     // `?transcoded`: the WebM copy ffmpeg made of it (video.rs).
     let mut path = path;
@@ -671,6 +922,13 @@ pub fn run() {
             sync_connect,
             sync_disconnect,
             sync_now,
+            pick_paths,
+            import_local,
+            upload_part,
+            upload_done,
+            save_copy,
+            search,
+            take_shared,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Recolo");

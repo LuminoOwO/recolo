@@ -153,6 +153,30 @@ pub fn import_image(store: &Store, board: &str, name: &str, data: &str, x: Optio
     change(store, board, |b| Ok(Some(b.add_pin(NewPin { kind: Some(Kind::Image), asset: Some(asset), x, y, parent, by: Some(by.into()), ..Default::default() })?.id)))
 }
 
+/// A file's bytes copied into the board (an upload, a file shared from another app): a picture pin
+/// for pictures, else a file pin that carries the file (it syncs along like pictures do).
+#[allow(clippy::too_many_arguments)]
+pub fn import_file(store: &Store, board: &str, name: &str, bytes: &[u8], x: Option<f64>, y: Option<f64>, parent: Option<String>, by: &str) -> Result<Change> {
+    if bytes.is_empty() {
+        return err(format!("{name} is empty"));
+    }
+    let asset = store.import_asset(board, name, bytes)?;
+    let picture = crate::store::picture_ext(bytes).is_some();
+    let title = if picture { String::new() } else { Path::new(name).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default() };
+    let kind = if picture { Kind::Image } else { Kind::File };
+    change(store, board, |b| Ok(Some(b.add_pin(NewPin { kind: Some(kind), asset: Some(asset), title, x, y, parent, by: Some(by.into()), ..Default::default() })?.id)))
+}
+
+/// Copies a file on this computer into the board (see `import_file`).
+pub fn import_local(store: &Store, board: &str, path: &Path, x: Option<f64>, y: Option<f64>, parent: Option<String>, by: &str) -> Result<Change> {
+    if path.is_dir() {
+        return err(format!("{} is a folder: only files can be copied in", path.display()));
+    }
+    let bytes = std::fs::read(path).map_err(|e| Error(format!("{}: {e}", path.display())))?;
+    let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "file".into());
+    import_file(store, board, &name, &bytes, x, y, parent, by)
+}
+
 fn is_picture(path: &Path) -> bool {
     matches!(
         path.extension().map(|x| x.to_string_lossy().to_lowercase()).as_deref(),
@@ -265,6 +289,7 @@ pub fn dispatch(store: &Store, caller: Caller, cmd: &str, a: &Value) -> Result<V
         "import_image" => out(import_image(store, board()?, s(a, "name")?, s(a, "data")?, f(a, "x"), f(a, "y"), opt_s(a, "parent"), by)?),
         "add_paths" if caller.local_files => out(add_paths(store, board()?, &de::<Vec<String>>(a, "paths")?, f(a, "x").unwrap_or(0.0), f(a, "y").unwrap_or(0.0), opt_s(a, "parent"), by)?),
         "add_paths" => err("files and folders can only be pinned in the desktop app"),
+        "search" => Ok(serde_json::to_value(store.search(s(a, "query")?, None)?)?),
         "set_board_ai" => out(set_board_ai(store, board()?, a.get("share").and_then(Value::as_bool).unwrap_or(false))?),
         "set_ai" => out(set_ai(store, board()?, &de::<Vec<String>>(a, "ids")?, s(a, "rule")?)?),
         _ => Err(Error(format!("unknown command '{cmd}'"))),
@@ -276,7 +301,7 @@ pub fn commands() -> Value {
     json!([
         "list_boards", "open_board", "create_board", "rename_board", "delete_board", "set_default_board", "add_pin", "update_pin",
         "move_pins", "set_parent", "remove_pins", "trash_restore", "trash_purge", "put_back", "restore", "connect", "disconnect", "fold", "make_folder",
-        "import_image", "add_paths", "set_board_ai", "set_ai"
+        "import_image", "add_paths", "search", "set_board_ai", "set_ai"
     ])
 }
 

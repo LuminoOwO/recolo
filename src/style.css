@@ -307,6 +307,23 @@ html[data-strings="hidden"] #strings, html[data-strings="hidden"] #tags, html[da
 /* ---------- panels, dialogs, menus ---------- */
 .pb-panel { position: fixed; top: 56px; z-index: 300; width: min(340px, calc(100vw - 20px)); }
 .pb-panel[hidden] { display: none; }
+/* Search all boards: under the top-left bar. */
+/* (7.css hides [role=dialog] unless :target, like for .pb-dialog above.) */
+#search.pb-panel[role="dialog"] { left: 14px; top: 56px; transform: none; opacity: 1; visibility: visible; width: min(420px, calc(100vw - 20px)); }
+#search-q { width: 100%; box-sizing: border-box; margin-bottom: 6px; }
+.search-hits { list-style: none; margin: 0; padding: 0; }
+.search-hits li[data-pin] { display: flex; gap: 8px; align-items: flex-start; padding: 5px 6px; border-radius: 3px; cursor: pointer; border: 1px solid transparent; }
+.search-hits li[data-pin]:hover, .search-hits li.on { background: var(--w7-li-bg-hl); border-color: var(--w7-li-bd-hl); }
+.search-hits .s-icon svg { width: 18px; height: 18px; display: block; margin-top: 1px; }
+.search-hits .s-what { min-width: 0; display: flex; flex-direction: column; }
+.search-hits .s-what b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.search-hits .s-what small { color: #6d6d6d; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.search-hits li.board { margin: 8px 2px 2px; font-weight: 600; color: #1e395b; border-bottom: 1px solid #d5dfe9; }
+.search-hits li.board:first-child { margin-top: 0; }
+.search-hits li.none { padding: 10px 6px; color: #6d6d6d; }
+:root[data-theme="dark"] .search-hits .s-what small, :root[data-theme="dark"] .search-hits li.none { color: #9aa7b5; }
+:root[data-theme="dark"] .search-hits li.board { color: #9cc9f2; border-color: #2e3844; }
+:root[data-theme="dark"] .search-hits li[data-pin]:hover, :root[data-theme="dark"] .search-hits li.on { background: rgba(120, 170, 230, 0.18); border-color: rgba(120, 170, 230, 0.45); }
 #boards { left: 14px; }
 #tray { right: 14px; }
 .pb-panel .window-body { max-height: min(60vh, 520px); overflow: auto; padding: 6px; }
@@ -475,7 +492,6 @@ html[data-strings="hidden"] #strings, html[data-strings="hidden"] #tags, html[da
 #login .login-err { color: #b3261e; min-height: 1em; margin: 6px 0 0; }
 :root[data-theme="dark"] #login .login-err { color: #ff9a8f; }
 /* On the server there is no "From this computer" stuff. */
-.on-server #b-path { display: none; }
 
 /* Picture viewer */
 #viewer { position: fixed; inset: 0; z-index: 100005; background: rgba(8, 10, 14, 0.92); display: flex; flex-direction: column; }

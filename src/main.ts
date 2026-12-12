@@ -6,7 +6,7 @@ import { freeze, isAnimated, isGifSrc, isPaused, setPaused, unfreeze } from "./g
 import { smartSnap, SNAP_PX, type Guide } from "./snap";
 import { loadGrid, saveGrid } from "./grid";
 import { openSettings, syncLine, watchSync } from "./settings";
-import type { Board, BoardSummary, Edge, Kind, Pin } from "./types";
+import type { Board, BoardSummary, Edge, Found, Kind, Pin, Shared } from "./types";
 import { COLORS, FOLDED_H, FOLDED_W, FOLDER_H } from "./types";
 import { icons } from "./icons";
 import { applyCork, CORK_TILE } from "./cork";
@@ -51,6 +51,7 @@ app.innerHTML = `
 <div class="hud hud-tl">
   <button id="b-boards" title="Switch boards">${icons.boards}<span>Boards</span></button>
   <h1 id="board-name" title="Click to rename"></h1>
+  <button id="b-search" title="Search all boards (Ctrl+F)" aria-label="Search all boards">${icons.search}</button>
 </div>
 <div class="hud hud-tr">
   <button id="b-note" title="New note (N)">${icons.note}<span>Note</span></button>
@@ -79,6 +80,7 @@ app.innerHTML = `
 <div id="empty" class="hud" hidden><div><b>An empty board</b>Press <b style="display:inline;font-size:inherit">N</b> for a note, paste a link or picture, drop files here, or right-click the cork.</div></div>
 <div id="drop-hint" hidden><div>Drop to pin here</div></div>
 <input id="file-image" type="file" accept="image/*" multiple hidden />
+<input id="file-any" type="file" multiple hidden />
 `;
 
 const plane = document.getElementById("plane")!;
@@ -262,6 +264,17 @@ function baseName(p?: string) {
   return (p ?? "").split(/[\\/]/).filter(Boolean).pop() ?? p ?? "";
 }
 
+/** A stored file's name without its fingerprint (`clip-1a2b3c4d.mp4` → `clip.mp4`). */
+const plainAsset = (a?: string) => (a ?? "").replace(/-[0-9a-f]{8}(\.\w+)$/, "$1");
+/** A file pin's name: its title, the file it points to, or the file it carries. */
+const fileName = (p: Pin) => p.title || baseName(p.path) || plainAsset(p.asset);
+/** A file pin that's a video (pointed to or carried). */
+const isVideo = (p?: Pin) => !!p && p.kind === "file" && isVideoPath(p.path ?? p.asset);
+/** Where a video plays from: the app serves files itself; in a browser, the board's copy. */
+const videoSrc = (p: Pin, transcodedCopy = false) => (p.asset && !inTauri ? assetUrlNow(S.board!.id, p.asset) : pinFileUrl(S.board!.id, p.id, transcodedCopy));
+/** The line under a file pin's name: its path, or that the board carries it. */
+const fileSub = (p: Pin) => p.path ?? "kept in the board (syncs along)";
+
 function noteBody(p: Pin): string {
   const lines = (p.text ?? "").split("\n");
   let out = "";
@@ -280,7 +293,7 @@ function noteBody(p: Pin): string {
 /** A file or folder-on-disk pin: big icon, name, path. */
 function tile(p: Pin, head: string): string {
   return `${head}<div class="card tile ${p.kind}"><span class="big">${p.kind === "dir" ? icons.folder : icons.doc}</span>
-        <div><div class="ttl">${esc(p.title || baseName(p.path))}</div><div class="sub" title="${esc(p.path)}">${esc(p.path)}</div></div></div>`;
+        <div><div class="ttl">${esc(fileName(p))}</div><div class="sub" title="${esc(fileSub(p))}">${esc(fileSub(p))}</div></div></div>`;
 }
 
 function inner(p: Pin): string {
@@ -302,13 +315,13 @@ function inner(p: Pin): string {
         <figcaption${p.title ? "" : ' class="fname"'}>${esc(p.title || p.asset || domain(p.url))}</figcaption></figure>`;
     }
     case "file":
-      if (isVideoPath(p.path)) {
+      if (isVideo(p)) {
         // Preview: the frame half a second in. ▶ plays it right in the card; double-click opens the player.
         const conv = transcoded.has(`${b.id}/${p.id}`);
-        return `${pushpin}${claude}<div class="card video"><div class="vid"><video preload="metadata" muted playsinline src="${esc(pinFileUrl(b.id, p.id, conv))}#t=0.5"></video>
+        return `${pushpin}${claude}<div class="card video"><div class="vid"><video preload="metadata" muted playsinline src="${esc(videoSrc(p, conv))}#t=0.5"></video>
           <button class="play" data-play title="Play" aria-label="Play">▶</button>
           <div class="v-err"></div></div>
-          <div class="ttl">${esc(p.title || baseName(p.path))}</div><div class="sub" title="${esc(p.path)}">${esc(p.path)}</div></div>`;
+          <div class="ttl">${esc(fileName(p))}</div><div class="sub" title="${esc(fileSub(p))}">${esc(fileSub(p))}</div></div>`;
       }
       return tile(p, pushpin + claude);
     case "dir":
@@ -347,7 +360,7 @@ const KIND_WORDS: Record<ContentKind, [string, string]> = {
 function folderContents(id: string): [ContentKind, number][] {
   const count = new Map<ContentKind, number>();
   for (const p of descendants(id)) {
-    const k: ContentKind = p.kind === "file" && isVideoPath(p.path) ? "video" : (p.kind as ContentKind);
+    const k: ContentKind = isVideo(p) ? "video" : (p.kind as ContentKind);
     count.set(k, (count.get(k) ?? 0) + 1);
   }
   return KIND_ORDER.filter((k) => count.has(k)).map((k) => [k, count.get(k)!]);
@@ -830,6 +843,62 @@ async function addLink(at = centre(), url = "") {
   run(() => api.addPin(S.board!.id, { kind: "link", url: u, title: v.title, x: at.x - 130, y: at.y - 50 }));
 }
 
+/** Where we run: the desktop app, the Android app, or a browser (the server's page / dev preview). */
+let platform: "desktop" | "android" | "web" = "web";
+
+/** The File button: desktop app → the system's file dialog, pinning the files where they are (a
+ * link to them on this computer). Phones and the server page → the file chooser, copying the files
+ * into the board (so they travel with it). */
+async function addFiles(at = centre()) {
+  if (platform === "desktop") {
+    try {
+      const paths = await api.pickPaths("Pin files", false);
+      if (paths.length) run(() => api.addPaths(S.board!.id, paths, at.x - 120, at.y - 40));
+    } catch (err) {
+      toast(`No file dialog (${err}); type the path instead.`, "error");
+      addPath(at);
+    }
+    return;
+  }
+  uploadFiles(at);
+}
+
+/** Desktop: a folder on this computer, chosen in the system's dialog. */
+async function addFolder(at = centre()) {
+  try {
+    const paths = await api.pickPaths("Pin folders", true);
+    if (paths.length) run(() => api.addPaths(S.board!.id, paths, at.x - 120, at.y - 40));
+  } catch (err) {
+    toast(String(err), "error");
+  }
+}
+
+/** Desktop: files copied into the board (they sync to your other devices, unlike pinned paths). */
+async function copyFilesIn(at = centre()) {
+  try {
+    const paths = await api.pickPaths("Copy files into the board", false);
+    if (paths.length) run(() => api.importLocal(S.board!.id, paths, at.x - 120, at.y - 40));
+  } catch (err) {
+    toast(String(err), "error");
+  }
+}
+
+/** The page's file chooser (phones, the server page): copies the chosen files into the board. */
+let uploadAt = { x: 0, y: 0 };
+function uploadFiles(at = centre()) {
+  uploadAt = at;
+  ($("file-any") as HTMLInputElement).click();
+}
+async function importFiles(files: File[], at: { x: number; y: number }, parent?: string) {
+  if (!files.length || !S.board) return;
+  const board = S.board.id;
+  const big = files.length > 1 || files.some((f) => f.size > 8 << 20);
+  if (big) toast(`Copying ${files.length === 1 ? `"${files[0].name}"` : `${files.length} files`} into the board…`, "info");
+  await grouped(async () => {
+    for (const [i, f] of files.entries()) await run(() => api.importFile(board, f, at.x - 120 + i * 30, at.y - 40 + i * 30, parent));
+  });
+}
+
 async function addPath(at = centre()) {
   const v = await dialog("Pin a file or folder", [
     { name: "path", label: "Path on this computer", placeholder: "/home/you/Projects/thing  or  C:\\Users\\you\\file.pdf" },
@@ -929,7 +998,7 @@ async function editPin(id: string) {
   const f = [{ name: "title", label: p.kind === "folder" ? "Name" : "Title", value: p.title ?? "" }];
   if (p.kind === "note") f.push({ name: "text", label: "Text", value: p.text ?? "", type: "textarea" } as any);
   if (p.kind === "link" || (p.kind === "image" && !p.asset)) f.push({ name: "url", label: "Address", value: p.url ?? "" });
-  if (p.kind === "file" || p.kind === "dir") f.push({ name: "path", label: "Path", value: p.path ?? "" });
+  if ((p.kind === "file" && !p.asset) || p.kind === "dir") f.push({ name: "path", label: "Path", value: p.path ?? "" });
   const v = await dialog(`Edit ${p.kind}`, f, "Save");
   if (v) run(() => api.updatePin(S.board!.id, id, v));
 }
@@ -958,7 +1027,7 @@ function onTrash(x: number, y: number): boolean {
 /** The small icon for a pin's kind (what lies in the bin). */
 function kindIcon(p?: Pin): string {
   if (!p) return "";
-  if (p.kind === "file" && isVideoPath(p.path)) return icons.video;
+  if (isVideo(p)) return icons.video;
   return ({ note: icons.note, link: icons.link, image: icons.image, file: icons.file, dir: icons.dir, folder: icons.dir } as Record<string, string>)[p.kind] ?? icons.note;
 }
 
@@ -1082,7 +1151,7 @@ function showTrash() {
 
 function label(p?: Pin) {
   if (!p) return "";
-  return p.title || (p.text ?? "").split("\n").find((l) => l.trim())?.replace(/^\s*[-*] \[.\]\s?/, "").slice(0, 40) || domain(p.url) || baseName(p.path) || p.asset || p.kind;
+  return p.title || (p.text ?? "").split("\n").find((l) => l.trim())?.replace(/^\s*[-*] \[.\]\s?/, "").slice(0, 40) || domain(p.url) || baseName(p.path) || plainAsset(p.asset) || p.kind;
 }
 
 
@@ -1100,12 +1169,17 @@ function openPin(id: string) {
   if (p.kind === "note") return editNote(id);
   if (p.kind === "folder") return run(() => api.fold(S.board!.id, id, !p.folded));
   if (p.kind === "image") return viewPicture(id);
-  if (p.kind === "file" && isVideoPath(p.path)) return playVideo(id);
+  if (isVideo(p)) return playVideo(id);
   openExternal(id);
 }
 
 /** Opens the pin with the system's program (browser, file manager, picture viewer…). */
 function openExternal(id: string) {
+  // Android can't hand the app's own files to other apps (yet): they go to Downloads instead.
+  if (platform === "android" && byId(id)?.asset) {
+    toast("Android can't open files kept in the board in other apps yet. Use \"Save to Downloads\" in the pin's menu.");
+    return;
+  }
   api.openPin(S.board!.id, id).catch((e) => toast(String(e), "error"));
 }
 
@@ -1132,16 +1206,17 @@ function pinMenu(id: string, x: number, y: number) {
     p.kind === "note" ? { label: "Edit text", icon: icons.note, hint: "Enter", run: () => editNote(id) } : null,
     p.kind === "link" ? { label: "Open link", icon: icons.link, run: () => openPin(id) } : null,
     p.kind === "image" ? { label: "View", icon: icons.image, hint: "Enter", run: () => viewPicture(id) } : null,
-    p.kind === "file" || p.kind === "dir" || p.kind === "image"
+    (p.kind === "file" || p.kind === "dir" || p.kind === "image") && !(platform === "android" && p.asset)
       ? { label: p.kind === "image" ? "Open in default app" : "Open", icon: p.kind === "dir" ? icons.dir : icons.file, run: () => openExternal(id) }
       : null,
-    (p.kind === "file" || p.kind === "dir" || (p.kind === "image" && p.asset)) && inTauri
+    (p.kind === "file" || p.kind === "dir" || (p.kind === "image" && p.asset)) && inTauri && platform === "desktop"
       ? { label: "Open containing folder", icon: icons.dir, run: () => api.revealPin(b, id).catch((e) => toast(String(e), "error")) }
       : null,
     p.kind === "folder" ? { label: p.folded ? "Unfold" : "Fold", icon: icons.dir, run: () => run(() => api.fold(b, id, !p.folded)) } : null,
     { label: "Edit…", hint: "F2", run: () => editPin(id) },
     p.kind !== "folder" ? { label: S.selected.size > 1 ? "Duplicate pins" : "Duplicate", hint: "Ctrl+D", run: duplicate } : null,
     { label: "Copy as text", hint: "Ctrl+C", run: copySelected },
+    canSave(p) ? { label: platform === "android" ? "Save to Downloads" : "Save a copy…", hint: "Ctrl+S", run: () => saveCopy(id) } : null,
     { label: "String to…", icon: icons.string, run: () => startConnect(id) },
     (() => {
       const n = S.board!.edges.filter((e) => e.from === id || e.to === id).length;
@@ -1230,13 +1305,186 @@ async function nextBoard(step: number) {
   openBoard(S.boards[(i + step + S.boards.length) % S.boards.length].id);
 }
 
+/** Pictures and files the board carries can be saved (downloaded). */
+const canSave = (p?: Pin) => !!p && (p.kind === "image" || (p.kind === "file" && !!p.asset));
+
+async function saveCopy(id: string) {
+  const p = byId(id);
+  if (!S.board || !canSave(p)) return toast("Only pictures and files kept in the board can be saved.", "info");
+  try {
+    const where = await api.saveCopy(S.board.id, p!);
+    if (where) toast(`Saved to ${where}`);
+  } catch (err) {
+    toast(String(err), "error");
+  }
+}
+
+// ---------- search (all boards) ----------
+let searchWin: HTMLElement | null = null;
+let searchSeq = 0;
+
+function showSearch() {
+  if (searchWin?.isConnected) {
+    searchWin.querySelector<HTMLInputElement>("#search-q")!.select();
+    return;
+  }
+  closeMenu();
+  const win = h("div", { id: "search", class: "window active pb-panel", role: "dialog", "aria-label": "Search all boards" });
+  win.innerHTML = `<div class="title-bar"><div class="title-bar-text">Search all boards</div><div class="title-bar-controls"><button aria-label="Close" data-x></button></div></div>
+    <div class="window-body"><input id="search-q" type="search" placeholder="Words to find (notes, titles, links, files)" aria-label="Search all boards" autocomplete="off"/>
+    <ul class="search-hits"></ul></div>`;
+  document.body.append(win);
+  searchWin = win;
+  const q = win.querySelector<HTMLInputElement>("#search-q")!;
+  const close = () => {
+    win.remove();
+    searchWin = null;
+    plane.focus();
+  };
+  win.querySelector("[data-x]")!.addEventListener("click", close);
+  let t = 0;
+  q.addEventListener("input", () => {
+    clearTimeout(t);
+    t = window.setTimeout(() => runSearch(q.value), 150);
+  });
+  win.addEventListener("keydown", (e) => {
+    e.stopPropagation();
+    const hits = [...win.querySelectorAll<HTMLElement>(".search-hits li[data-pin]")];
+    const cur = hits.findIndex((x) => x.classList.contains("on"));
+    if (e.key === "Escape") close();
+    else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const next = hits[Math.max(0, Math.min(hits.length - 1, cur + (e.key === "ArrowDown" ? 1 : -1)))];
+      hits.forEach((x) => x.classList.toggle("on", x === next));
+      next?.scrollIntoView({ block: "nearest" });
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      (hits[cur] ?? hits[0])?.click();
+    }
+  });
+  win.addEventListener("click", (e) => {
+    const li = (e.target as Element).closest<HTMLElement>("li[data-pin]");
+    if (li) {
+      close();
+      goToPin(li.dataset.board!, li.dataset.pin!);
+    }
+  });
+  q.focus();
+}
+
+async function runSearch(text: string) {
+  const list = searchWin?.querySelector(".search-hits");
+  if (!list) return;
+  const seq = ++searchSeq;
+  if (!text.trim()) {
+    list.innerHTML = "";
+    return;
+  }
+  let found: Found[] = [];
+  try {
+    found = await api.search(text);
+  } catch (err) {
+    list.innerHTML = `<li class="none">${esc(String(err))}</li>`;
+    return;
+  }
+  if (seq !== searchSeq) return; // an older answer
+  if (!found.length) {
+    list.innerHTML = `<li class="none">Nothing found.</li>`;
+    return;
+  }
+  // This board first, then the others; at most 200 hits.
+  found.sort((a, b) => Number(b.board === S.board?.id) - Number(a.board === S.board?.id) || a.board_name.localeCompare(b.board_name));
+  const words = text.toLowerCase().split(/\s+/).filter(Boolean);
+  let lastBoard = "";
+  list.innerHTML = found
+    .slice(0, 200)
+    .map((f) => {
+      const head = f.board !== lastBoard ? `<li class="board">${esc(f.board_name)}</li>` : "";
+      lastBoard = f.board;
+      const p = f.pin;
+      const hay = [p.title, p.text, p.url, p.path].filter(Boolean).join(" · ").replace(/\s+/g, " ");
+      const i = Math.max(0, hay.toLowerCase().indexOf(words[0] ?? ""));
+      const snip = (i > 30 ? "…" : "") + hay.slice(Math.max(0, i - 30), i + 90);
+      return `${head}<li data-board="${esc(f.board)}" data-pin="${esc(p.id)}"><span class="s-icon">${kindIcon(p)}</span><span class="s-what"><b>${esc(label(p))}</b><small>${esc(snip)}</small></span></li>`;
+    })
+    .join("") + (found.length > 200 ? `<li class="none">…and ${found.length - 200} more. Add a word to narrow it down.</li>` : "");
+}
+
+/** Opens a pin's board and shows the pin (or the folded folder / tray it's in). */
+async function goToPin(board: string, id: string) {
+  if (S.board?.id !== board) await openBoard(board);
+  const p = byId(id);
+  if (!p) return toast("That pin isn't there any more.", "info");
+  if (p.inbox || inTray(p)) {
+    toggleTray(true);
+    return;
+  }
+  // Inside a folded folder: show the outermost folded one.
+  let shown: Pin = p;
+  for (let q: Pin | undefined = p; q?.parent; ) {
+    q = byId(q.parent);
+    if (q?.folded) shown = q;
+  }
+  select([shown.id]);
+  fitTo([shown]);
+  if (shown !== p) toast(`It's in the folded folder "${label(shown)}"`, "info", { label: "Unfold", run: () => run(() => api.fold(S.board!.id, shown.id, false)).then(() => select([p.id])) });
+}
+
+// ---------- things shared from other apps (Android) ----------
+async function takeShared() {
+  let items: Shared[] = [];
+  try {
+    items = await api.takeShared();
+  } catch {
+    return;
+  }
+  if (!items.length || !S.board) return;
+  const board = S.board.id;
+  const c = centre();
+  // A free spot near the middle, so shares (even ones that come one by one) don't pile up.
+  const spot = () => {
+    const taken = S.board!.pins.filter((p) => !p.parent && !p.inbox && !hidden(p)).map(rect);
+    const w = 240, h = 120;
+    for (let i = 0; i < 30; i++) {
+      // Rows below and above the middle in turn: 0, +1, -1, +2, -2 ...
+      const row = Math.ceil(i / 2) * (i % 2 ? 1 : -1);
+      const box = { x: c.x - w / 2, y: c.y - h / 2 + row * (h + 20), w, h };
+      if (!taken.some((r) => overlap(box, { x: r.x - 10, y: r.y - 10, w: r.w + 20, h: r.h + 20 }) > 0)) return { x: box.x, y: box.y };
+    }
+    return { x: c.x - w / 2, y: c.y - h / 2 };
+  };
+  await grouped(async () => {
+    for (const it of items) {
+      // Shared links often come as "Some title https://…".
+      const url = it.text.match(/https?:\/\/\S+/)?.[0];
+      // Each file in its own free spot (the cards differ in size, so measure after each one).
+      for (const f of it.files) {
+        const at = spot();
+        await run(() => api.importLocal(board, [f.path], at.x, at.y));
+        await new Promise(requestAnimationFrame);
+      }
+      if (url && (!it.files.length || it.text.trim() !== url)) {
+        const title = (it.subject || it.text.replace(url, "")).trim().replace(/[\s\-–|:]+$/, "");
+        const at = spot();
+        await run(() => api.addPin(board, { kind: "link", url, title: title || undefined, x: at.x, y: at.y }));
+      } else if (it.text.trim() && !it.files.length) {
+        const at = spot();
+        await run(() => api.addPin(board, { kind: "note", text: it.subject && !it.text.includes(it.subject) ? `${it.subject}\n${it.text}` : it.text, x: at.x, y: at.y }));
+      }
+    }
+  });
+  toast(items.length === 1 ? "Added what you shared" : `Added ${items.length} shared things`);
+}
+
 function planeMenu(x: number, y: number) {
   const at = toWorld(x, y);
   menu(x, y, [
     { label: "Note here", icon: icons.note, hint: "N", run: () => addNote(at) },
     { label: "Link here…", icon: icons.link, run: () => addLink(at) },
     { label: "Picture…", icon: icons.image, run: () => pickImages(at) },
-    { label: "File or folder…", icon: icons.file, run: () => addPath(at) },
+    { label: platform === "desktop" ? "File on this computer…" : "File…", icon: icons.file, run: () => addFiles(at) },
+    platform === "desktop" ? { label: "Folder on this computer…", icon: icons.dir, run: () => addFolder(at) } : null,
+    platform === "desktop" ? { label: "Copy files into the board…", icon: icons.file, run: () => copyFilesIn(at) } : null,
     { label: "Folder here…", icon: icons.newFolder, run: async () => {
       const v = await dialog("New folder", [{ name: "name", label: "Name" }], "Make folder");
       if (v?.name.trim()) run(() => api.makeFolder(S.board!.id, v.name.trim(), [], at.x, at.y));
@@ -1248,7 +1496,7 @@ function planeMenu(x: number, y: number) {
     undoItem("redo"),
     { label: "Keyboard shortcuts", hint: "?", run: showKeys },
     { label: "Settings…", icon: icons.gear, run: showSettings },
-  ]);
+  ].filter(Boolean) as any[]);
 }
 
 function undoItem(which: "undo" | "redo") {
@@ -1265,6 +1513,11 @@ function pickImages(at = centre()) {
   pickAt = at;
   ($("file-image") as HTMLInputElement).click();
 }
+$("file-any").addEventListener("change", (e) => {
+  const input = e.target as HTMLInputElement;
+  importFiles([...(input.files ?? [])], uploadAt);
+  input.value = "";
+});
 $("file-image").addEventListener("change", (e) => {
   const input = e.target as HTMLInputElement;
   addImages([...(input.files ?? [])], pickAt);
@@ -1865,7 +2118,7 @@ async function playVideo(id: string) {
     await convertVideo(id);
     if (!transcoded.has(key)) return;
   }
-  openPlayer({ id, src: pinFileUrl(S.board!.id, id, transcoded.has(key)), title: p.title || baseName(p.path) }, openExternal);
+  openPlayer({ id, src: videoSrc(p, transcoded.has(key)), title: fileName(p) }, openExternal);
 }
 
 onVideoProgress(({ board, id, done }) => {
@@ -2020,7 +2273,9 @@ const KEYS: [string, string][] = [
   ["T", "Trash: put removed pins back (drag pins onto the can to remove them)"],
   ["K", "Pin a web link"],
   ["P", "Pin a picture"],
-  ["O", "Pin a file or folder (desktop app)"],
+  ["O", "Add files (desktop app: pin them where they are; phones: copy them into the board)"],
+  ["Ctrl+S", "Save a copy of the selected picture or file"],
+  ["Ctrl+F, /", "Search all boards"],
   ["G, Ctrl+G", "New folder (around the selection)"],
   ["S", "String mode on / off"],
   ["C", "Next pushpin colour for the selection"],
@@ -2139,6 +2394,8 @@ document.addEventListener("keydown", (e) => {
         toast(grid.show ? "Grid shown" : "Grid hidden");
       },
       ",": () => showSettings(),
+      s: () => (S.selected.size === 1 ? saveCopy([...S.selected][0]) : undefined),
+      f: () => showSearch(),
       pagedown: () => nextBoard(1),
       pageup: () => nextBoard(-1),
       "+": () => zoomAt(innerWidth / 2, innerHeight / 2, 1.2),
@@ -2200,12 +2457,15 @@ document.addEventListener("keydown", (e) => {
     keyMenu();
   } else if (lower === "t") {
     showTrash();
+  } else if (k === "/") {
+    e.preventDefault();
+    showSearch();
   } else if (lower === "k") {
     addLink();
   } else if (lower === "p") {
     pickImages();
   } else if (lower === "o") {
-    if (!$("b-path").hidden) addPath();
+    if (!$("b-path").hidden) addFiles();
   } else if (lower === "g") {
     newFolder();
   } else if (lower === "s") {
@@ -2662,11 +2922,12 @@ $("board-name").addEventListener("click", renameBoard);
 $("b-note").addEventListener("click", () => addNote());
 $("b-link").addEventListener("click", () => addLink());
 $("b-image").addEventListener("click", () => pickImages());
-$("b-path").addEventListener("click", () => addPath());
+$("b-path").addEventListener("click", () => addFiles());
 $("b-folder").addEventListener("click", newFolder);
 $("b-connect").addEventListener("click", () => (S.connect ? stopConnect() : startConnect(S.selected.size === 1 ? [...S.selected][0] : undefined)));
 $("b-tray").addEventListener("click", () => toggleTray());
 $("trash").addEventListener("click", showTrash);
+$("b-search").addEventListener("click", () => showSearch());
 $("trash").addEventListener("keydown", (e) => {
   if (e.key === "Enter" || e.key === " ") {
     e.preventDefault();
@@ -2720,6 +2981,10 @@ addEventListener("pb-reload", () => reload());
 // ---------- start ----------
 (async () => {
   await init();
+  if (inTauri) platform = (await api.info().catch(() => null))?.engine === "android-webview" ? "android" : "desktop";
+  // Tests of the desktop-only bits in the browser preview (mock data only, never a server).
+  else if (!apiMod.onServer && new URLSearchParams(location.search).has("desktop")) platform = "desktop";
+  $("b-path").title = platform === "desktop" ? "Pin files on this computer (right-click the cork for folders, or to copy files into the board)" : "Add files (copied into the board)";
   if (apiMod.onServer && !apiMod.serverLogin) return showLogin();
   document.documentElement.classList.toggle("on-server", apiMod.onServer);
   let last: string | undefined;
@@ -2735,5 +3000,12 @@ addEventListener("pb-reload", () => reload());
     refreshBoards,
   );
   if (!apiMod.onServer) startSyncDot();
+  if (platform === "android") {
+    // A share arrives while the app comes to the front; a big file takes a moment to copy, so look
+    // again a few times.
+    const look = () => [0, 1000, 2500, 5000, 9000, 15000].forEach((ms) => setTimeout(takeShared, ms));
+    look();
+    document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && look());
+  }
   plane.focus();
 })();

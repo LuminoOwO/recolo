@@ -149,9 +149,14 @@ mod tests {
 
     /// A minimal HTTP/1.1 client for the tests: (status, headers, body).
     fn http(addr: &str, method: &str, path: &str, token: Option<&str>, body: &[u8]) -> (u16, String, Vec<u8>) {
+        http_with(addr, method, path, token, "", body)
+    }
+
+    /// `http` with extra header lines (each ending in \r\n).
+    fn http_with(addr: &str, method: &str, path: &str, token: Option<&str>, extra: &str, body: &[u8]) -> (u16, String, Vec<u8>) {
         let mut s = TcpStream::connect(addr).unwrap();
         let auth = token.map(|t| format!("Authorization: Bearer {t}\r\n")).unwrap_or_default();
-        write!(s, "{method} {path} HTTP/1.1\r\nHost: x\r\n{auth}Content-Length: {}\r\nConnection: close\r\n\r\n", body.len()).unwrap();
+        write!(s, "{method} {path} HTTP/1.1\r\nHost: x\r\n{auth}{extra}Content-Length: {}\r\nConnection: close\r\n\r\n", body.len()).unwrap();
         s.write_all(body).unwrap();
         let mut out = Vec::new();
         s.read_to_end(&mut out).unwrap();
@@ -497,7 +502,19 @@ mod tests {
         assert!(head.contains("image/png"));
         let list = json_of(&http(&addr, "GET", &format!("/api/boards/{id}/assets"), t, b"").2);
         assert_eq!(list["files"], json!([name]));
-        assert_eq!(http(&addr, "GET", &format!("/api/boards/{id}/assets/..%2Fboard.json"), t, b"").0, 404);
+        assert!(matches!(http(&addr, "GET", &format!("/api/boards/{id}/assets/..%2Fboard.json"), t, b"").0, 400 | 404));
+        // Uploading any file: it becomes a file pin, and downloads as an attachment (never runs in the page).
+        let (code, _, body) = http_with(&addr, "POST", &format!("/api/boards/{id}/upload"), t, "X-Name: my%20notes.html\r\nX-X: 40\r\nX-Y: 60\r\n", b"<script>alert(1)</script>");
+        assert_eq!(code, 200, "{}", String::from_utf8_lossy(&body));
+        let pin = &json_of(&body)["pin"];
+        assert_eq!((pin["kind"].as_str(), pin["title"].as_str(), pin["by"].as_str()), (Some("file"), Some("my notes.html"), Some("web")));
+        let asset = pin["asset"].as_str().unwrap();
+        assert!(asset.ends_with(".html"), "{asset}");
+        let (code, head, _) = http(&addr, "GET", &format!("/api/boards/{id}/assets/{asset}"), t, b"");
+        assert_eq!(code, 200);
+        let head = head.to_lowercase();
+        assert!(head.contains("application/octet-stream") && head.contains("attachment") && head.contains("nosniff"), "{head}");
+        assert_eq!(http_with(&addr, "POST", &format!("/api/boards/{id}/upload"), None, "X-Name: x.txt\r\n", b"hi").0, 401);
         assert_eq!(http(&addr, "PUT", "/api/boards/..%2F..%2Fetc/assets/x.png", t, png).0, 400);
     }
 }

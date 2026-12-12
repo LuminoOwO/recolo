@@ -1,7 +1,7 @@
 // Talks to the Rust side (src-tauri/src/lib.rs). As the web page of recolo-server it talks to
 // the server's API instead; in a plain browser (`npm run dev` for layout work) to an in-memory board.
 
-import type { AiRule, Board, BoardSummary, Change, Edge, NewPin, Pin, PinPatch, Removed } from "./types";
+import type { AiRule, Board, BoardSummary, Change, Edge, Found, NewPin, Pin, PinPatch, Removed, Shared } from "./types";
 import { mock, mockEvents } from "./mock";
 
 /** Per-computer settings (the app's config folder, not the shared data folder). */
@@ -169,7 +169,64 @@ export const api = {
   syncConnect: (server: string, token: string) => call<SyncStatus>("sync_connect", { server, token }),
   syncDisconnect: () => call<SyncStatus>("sync_disconnect"),
   syncNow: () => call<void>("sync_now"),
+  /** Pins on all boards with all these words (title, text, address, path). */
+  search: (query: string) => call<Found[]>("search", { query }),
+  /** Native open dialog (desktop app): chosen files or folders, [] when cancelled. */
+  pickPaths: (title: string, folders: boolean) => call<string[]>("pick_paths", { title, folders }),
+  /** Copies files on this device into the board (they travel with it to other devices). */
+  importLocal: (board: string, paths: string[], x: number, y: number, parent?: string) =>
+    call<Change>("import_local", { board, paths, x, y, parent: parent ?? null }),
+  /** Things other apps shared to Recolo (Android), each handed over once. */
+  takeShared: () => call<Shared[]>("take_shared"),
+  /** A file from the page (file chooser) copied into the board. */
+  importFile: (board: string, file: File, x: number, y: number, parent?: string) => importFile(board, file, x, y, parent),
+  /** Saves a copy of a pin's picture or file; returns where it went ("" if cancelled). */
+  saveCopy: (board: string, pin: Pin) => saveCopy(board, pin),
 };
+
+async function importFile(board: string, file: File, x: number, y: number, parent?: string): Promise<Change> {
+  const headers: Record<string, string> = { "x-board": encodeURIComponent(board), "x-name": encodeURIComponent(file.name || "file"), "x-x": String(Math.round(x)), "x-y": String(Math.round(y)), "x-parent": encodeURIComponent(parent ?? "") };
+  if (inTauri) {
+    // In parts (Android's IPC only carries JSON, so no raw bodies there), then into the board.
+    const id = Math.random().toString(36).slice(2) + Date.now().toString(36);
+    const PART = 4 << 20;
+    let offset = 0;
+    do {
+      const url = await blobDataUrl(file.slice(offset, offset + PART));
+      offset = await call<number>("upload_part", { id, offset, data: url.slice(url.indexOf(",") + 1) });
+    } while (offset < file.size);
+    return call<Change>("upload_done", { id, board, name: file.name || "file", x, y, parent: parent ?? null });
+  }
+  if (onServer) {
+    const r = await serverFetch(`/api/boards/${encodeURIComponent(board)}/upload`, { method: "POST", body: file, headers: { ...headers, "Content-Type": "application/octet-stream" } });
+    return r.json();
+  }
+  return mock("import_file", { board, name: file.name, type: file.type, x, y, parent }) as Promise<Change>;
+}
+
+function blobDataUrl(b: Blob): Promise<string> {
+  return new Promise((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(String(r.result));
+    r.onerror = () => rej(r.error ?? "couldn't read the file");
+    r.readAsDataURL(b);
+  });
+}
+
+async function saveCopy(board: string, pin: Pin): Promise<string> {
+  if (inTauri) return call<string>("save_copy", { board, id: pin.id });
+  // In a browser: an ordinary download.
+  const href = pin.asset ? assetUrlNow(board, pin.asset) : pin.url ?? "";
+  if (!href) throw "Nothing to save";
+  const a = document.createElement("a");
+  a.href = href;
+  a.download = pin.title && /\.\w{1,8}$/.test(pin.title) ? pin.title : (pin.asset ?? "").replace(/-[0-9a-f]{8}(\.\w+)$/, "$1") || "picture";
+  a.rel = "noopener";
+  document.body.append(a);
+  a.click();
+  a.remove();
+  return "your downloads";
+}
 
 /** Changes of the sync status (rounds starting and ending, going offline). */
 export async function onSyncStatus(f: (s: SyncStatus) => void): Promise<void> {

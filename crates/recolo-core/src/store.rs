@@ -372,15 +372,21 @@ impl Store {
         if bytes.is_empty() {
             return err("the picture is empty");
         }
+        // Pictures get their real type's extension; other files keep theirs (only letters and digits).
         let ext = picture_ext(bytes)
             .map(str::to_string)
-            .or_else(|| Path::new(name_hint).extension().map(|e| e.to_string_lossy().to_lowercase()))
-            .unwrap_or_else(|| "png".into());
+            .or_else(|| {
+                Path::new(name_hint)
+                    .extension()
+                    .map(|e| e.to_string_lossy().to_lowercase())
+                    .filter(|e| !e.is_empty() && e.len() <= 10 && e.chars().all(|c| c.is_ascii_alphanumeric()))
+            })
+            .unwrap_or_else(|| "bin".into());
         let stem = Path::new(name_hint)
             .file_stem()
             .map(|s| slug(&s.to_string_lossy()))
-            .filter(|s| s != "board")
-            .unwrap_or_else(|| "picture".into());
+            .filter(|s| !s.is_empty() && s != "board")
+            .unwrap_or_else(|| if picture_ext(bytes).is_some() { "picture".into() } else { "file".into() });
         let dir = self.assets_dir(id);
         fs::create_dir_all(&dir)?;
         // The name carries a fingerprint of the content: two devices adding different pictures
@@ -399,6 +405,15 @@ impl Store {
             return err(format!("{} isn't a picture (png, jpg, gif, webp, svg, bmp)", path.display()));
         }
         self.import_asset(id, &path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(), &bytes)
+    }
+
+    /// Path of a file in a board's assets (a picture or an uploaded file), if it's there.
+    pub fn asset_path(&self, id: &str, file: &str) -> Option<PathBuf> {
+        if Self::check_id(id).is_err() || file.is_empty() || file.starts_with('.') || file.contains(['/', '\\']) {
+            return None;
+        }
+        let p = self.assets_dir(id).join(file);
+        p.is_file().then_some(p)
     }
 
     /// Pins whose title, text, url or path contain the words (all of them), across boards or in one.

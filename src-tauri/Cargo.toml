@@ -1,6 +1,6 @@
 [package]
 name = "recolo-app"
-version = "0.5.1"
+version = "0.6.0"
 description = "Recolo: a cork board for your projects and everyday life"
 edition = "2021"
 license = "MIT"
@@ -22,10 +22,13 @@ recolo-sync = { path = "../crates/recolo-sync" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 base64 = "0.22"
+ureq = "3"
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 # Redraws when the `recolo` command or Claude changes a board.
 notify = { version = "8", default-features = false, features = ["macos_fsevent"] }
+# Native open / save dialogs (Linux through the desktop portal, so no second GTK in the process).
+rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "tokio"] }
 
 [features]
 # Linux build on Chromium (CEF) instead of WebKitGTK. Needs the extra setup

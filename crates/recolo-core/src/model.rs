@@ -554,6 +554,8 @@ impl Board {
         };
         match kind {
             Kind::Link if new.url.as_deref().map(str::trim).unwrap_or("").is_empty() => return err("a link pin needs a url"),
+            // A file pin points to a file on some computer (path) or carries the file itself (asset).
+            Kind::File if new.asset.is_some() => {}
             Kind::File | Kind::Dir if new.path.as_deref().map(str::trim).unwrap_or("").is_empty() => {
                 return err(format!("a {} pin needs a path", kind.name()))
             }

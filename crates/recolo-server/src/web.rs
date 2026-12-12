@@ -20,6 +20,8 @@ use tiny_http::{Header, Method, Request, Response, StatusCode};
 
 /// Largest request body (pictures come base64-encoded): 64 MB.
 const MAX_BODY: u64 = 64 << 20;
+/// Files carried by a board (pictures, uploads, things shared from phones) may be bigger.
+const MAX_FILE: u64 = 512 << 20;
 
 pub struct Server {
     pub store: Store,
@@ -152,6 +154,33 @@ fn approve_page(id: &str, p: &Pending, err: Option<&str>) -> Reply {
     page(200, "Connect to Recolo", &body)
 }
 
+/// How a board's file is served: pictures and media shown in the page, anything else only
+/// downloaded (never as a page of this site).
+fn asset_type(name: &str) -> (&'static str, bool) {
+    if let Some(t) = picture_type(name) {
+        return (t, true);
+    }
+    let t = match name.rsplit('.').next().unwrap_or("").to_lowercase().as_str() {
+        "mp4" | "m4v" => "video/mp4",
+        "webm" => "video/webm",
+        "mov" => "video/quicktime",
+        "mkv" => "video/x-matroska",
+        "ogv" => "video/ogg",
+        "mp3" => "audio/mpeg",
+        "m4a" => "audio/mp4",
+        "ogg" | "oga" => "audio/ogg",
+        "wav" => "audio/wav",
+        "flac" => "audio/flac",
+        "pdf" => "application/pdf",
+        _ => return ("application/octet-stream", false),
+    };
+    (t, true)
+}
+
+fn safe_asset(file: &str) -> bool {
+    !file.is_empty() && !file.starts_with('.') && !file.contains(['/', '\\'])
+}
+
 fn picture_type(name: &str) -> Option<&'static str> {
     Some(match name.rsplit('.').next()?.to_lowercase().as_str() {
         "png" => "image/png",
@@ -229,10 +258,14 @@ impl Server {
     }
 
     fn body(req: &mut Request) -> Result<Vec<u8>, Reply> {
+        Self::body_max(req, MAX_BODY)
+    }
+
+    fn body_max(req: &mut Request, max: u64) -> Result<Vec<u8>, Reply> {
         let mut buf = Vec::new();
-        req.as_reader().take(MAX_BODY + 1).read_to_end(&mut buf).map_err(|e| error(400, &e.to_string()))?;
-        if buf.len() as u64 > MAX_BODY {
-            return Err(error(413, "too large"));
+        req.as_reader().take(max + 1).read_to_end(&mut buf).map_err(|e| error(400, &e.to_string()))?;
+        if buf.len() as u64 > max {
+            return Err(error(413, &format!("too large (at most {} MB)", max >> 20)));
         }
         Ok(buf)
     }
@@ -631,27 +664,34 @@ impl Server {
             (Method::Get, ["boards", id, "assets"]) => {
                 Store::check_id(id).map_err(core)?;
                 let mut files: Vec<String> = fs::read_dir(self.store.assets_dir(id))
-                    .map(|d| d.filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().to_string()).filter(|n| !n.starts_with('.') && picture_type(n).is_some()).collect())
+                    .map(|d| d.filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().to_string()).filter(|n| safe_asset(n)).collect())
                     .unwrap_or_default();
                 files.sort();
                 Ok(json_reply(200, &json!({"files": files})))
             }
             (Method::Get, ["boards", id, "assets", file]) => {
-                let ctype = picture_type(file).ok_or_else(|| error(404, "not a picture"))?;
-                if file.contains(['/', '\\']) || file.starts_with('.') {
+                if !safe_asset(file) {
                     return Err(error(400, "bad name"));
                 }
                 Store::check_id(id).map_err(core)?;
-                let bytes = fs::read(self.store.assets_dir(id).join(file)).map_err(|_| error(404, "no such picture"))?;
-                Ok(reply(200, bytes, ctype).with_header(header("Cache-Control", "private, max-age=31536000, immutable")))
+                let (ctype, inline) = asset_type(file);
+                let bytes = fs::read(self.store.assets_dir(id).join(file)).map_err(|_| error(404, "no such file"))?;
+                let mut r = reply(200, bytes, ctype)
+                    .with_header(header("Cache-Control", "private, max-age=31536000, immutable"))
+                    .with_header(header("X-Content-Type-Options", "nosniff"))
+                    // Opened on its own, a file never runs as part of this site.
+                    .with_header(header("Content-Security-Policy", "sandbox"));
+                if !inline {
+                    r = r.with_header(header("Content-Disposition", "attachment"));
+                }
+                Ok(r)
             }
             (Method::Put, ["boards", id, "assets", file]) => {
-                picture_type(file).ok_or_else(|| error(400, "not a picture name"))?;
-                if file.contains(['/', '\\']) || file.starts_with('.') {
+                if !safe_asset(file) {
                     return Err(error(400, "bad name"));
                 }
                 Store::check_id(id).map_err(core)?;
-                let bytes = Self::body(req)?;
+                let bytes = Self::body_max(req, MAX_FILE)?;
                 // Names carry a content fingerprint: a picture that doesn't match it arrived
                 // incomplete (a cut-off upload) and is refused, so the device sends it again.
                 let fp = recolo_core::name_fingerprint(file);
@@ -669,6 +709,18 @@ impl Server {
                     self.changed(id);
                 }
                 Ok(json_reply(201, &json!({"name": file})))
+            }
+            // The web page uploading a file into a board (headers: x-name URI-encoded, x-x, x-y, x-parent).
+            (Method::Post, ["boards", id, "upload"]) => {
+                Store::check_id(id).map_err(core)?;
+                let h = |k: &str| req.headers().iter().find(|x| x.field.as_str().as_str().eq_ignore_ascii_case(k)).map(|x| decode_uri(x.value.as_str()));
+                let name = h("x-name").unwrap_or_else(|| "file".into());
+                let num = |k: &str| h(k).and_then(|v| v.parse::<f64>().ok());
+                let (x, y, parent) = (num("x-x"), num("x-y"), h("x-parent").filter(|p| !p.is_empty()));
+                let bytes = Self::body_max(req, MAX_FILE)?;
+                let c = ops::import_file(&self.store, id, &name, &bytes, x, y, parent, "web").map_err(core)?;
+                self.changed(id);
+                Ok(json_reply(200, &serde_json::to_value(c).unwrap_or_default()))
             }
             // The web page's commands (the same ones the desktop app runs).
             (Method::Post, ["cmd", cmd]) => {
@@ -743,4 +795,23 @@ pub fn spawn(server: Arc<Server>) -> String {
         }
     });
     addr
+}
+
+/// `%XX` escapes decoded (file names in upload headers).
+fn decode_uri(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() && s.is_char_boundary(i + 3) {
+            if let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
+                out.push(v);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }

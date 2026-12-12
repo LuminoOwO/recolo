@@ -148,7 +148,15 @@ npm install
   `python3 scripts/chromium.py apply && (cd src-tauri && cargo metadata --features chromium >/dev/null) && cp src-tauri/Cargo.lock src-tauri/chromium/Cargo.lock && python3 scripts/chromium.py revert`
 - Server image: `podman build -f packaging/server/Containerfile .`
 - Android: Android Studio (SDK + NDK), JDK 17, the Android Rust targets, then
-  `npx tauri android init` and `npx tauri android dev`.
+  `npx tauri android init`, `python3 scripts/android-patch.py` (our MainActivity for the share menu
+  and its manifest entries, from `packaging/android/`), then `npx tauri android dev` or
+  `npx tauri android build --debug --apk --target x86_64` (e.g. for Waydroid).
+- Files: pictures and files copied into a board live in `<board>/assets/` as `<name>-<fingerprint>.<ext>`
+  and sync like pictures; a file pin has either `path` (a file on one computer) or `asset`.
+  The app sends picked files in base64 parts (`upload_part`, then `upload_done`): Android's IPC
+  only carries JSON, so raw bodies don't work there. The server page uses `POST /api/boards/:id/upload`.
+- Browser preview: add `?desktop` to the address to try the desktop-only parts (File → path dialog,
+  "Folder on this computer…") with the mock data.
 
 Use a throwaway data folder while testing, so your real boards stay untouched:
 `RECOLO_DIR=/tmp/pb-test npm run chromium`.

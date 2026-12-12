@@ -263,6 +263,24 @@ export async function mock(cmd: string, a: Record<string, any>): Promise<unknown
       b.trash = ids ? (b.trash ?? []).filter((t) => !ids.includes(t.id)) : [];
       return save(b);
     }
+    case "search": {
+      const words = String(a.query).toLowerCase().split(/\s+/).filter(Boolean);
+      return boards.flatMap((b) =>
+        b.pins
+          .filter((p) => { const hay = [p.title, p.text, p.url, p.path, p.asset].join(" ").toLowerCase(); return words.every((w) => hay.includes(w)); })
+          .map((p) => ({ board: b.id, board_name: b.name, pin: clone(p) })),
+      );
+    }
+    case "import_file": {
+      const b = board(a.board);
+      const name = String(a.name || "file");
+      const picture = String(a.type ?? "").startsWith("image/");
+      const asset = name.replace(/(\.\w+)?$/, (x) => `-0badc0de${x || ".bin"}`);
+      const p = addPin(b, { kind: picture ? "image" : "file", asset, title: picture ? undefined : name, x: a.x, y: a.y, parent: a.parent ?? undefined } as NewPin);
+      return save(b, p.id);
+    }
+    case "take_shared":
+      return [];
     case "put_back": {
       const b = board(a.board);
       const back = new Set((a.pins as Pin[]).map((p) => p.id));
@@ -315,6 +333,7 @@ export async function mock(cmd: string, a: Record<string, any>): Promise<unknown
       return null;
     }
     case "reveal_pin": return null;
+    case "pick_paths": throw "the browser preview has no file dialog";
     case "app_info": return { data_dir: "(browser preview: nothing is saved)", version: "dev", engine: "browser" };
   }
   throw `mock: unknown command ${cmd}`;

@@ -120,3 +120,17 @@ export const FOLDED_W = 200;
 export const FOLDED_H = 120;
 export const FOLDER_H = 320;
 export const FOLDER_BAR = 34;
+
+/** A search hit (recolo-core Found). */
+export interface Found {
+  board: string;
+  board_name: string;
+  pin: Pin;
+}
+
+/** Something another app shared to Recolo (Android share menu). */
+export interface Shared {
+  text: string;
+  subject: string;
+  files: { path: string; name: string; mime: string }[];
+}

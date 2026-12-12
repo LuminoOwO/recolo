@@ -165,6 +165,8 @@ jobs:
           export NDK_HOME="$ANDROID_NDK_LATEST_HOME"
           {
             npx tauri android init --ci
+            # Our MainActivity (the share menu) and manifest entries (the project isn't kept in git).
+            python3 scripts/android-patch.py
             # Our icons (init writes Tauri's default ones): src-tauri/icons/android → the app's res folder.
             cp -r src-tauri/icons/android/. src-tauri/gen/android/app/src/main/res/
             npx tauri android build --apk --ci --target aarch64 --target armv7 --target x86_64
