@@ -103,9 +103,10 @@ button { font: var(--font); }
 #plane:active { cursor: grabbing; }
 
 #world { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
-/* The board grid: fine lines over the cork, under the pins. */
-#grid { position: absolute; inset: 0; pointer-events: none; --grid-line: rgba(60, 35, 10, 0.3);
-  background-image: linear-gradient(to right, var(--grid-line) 1px, transparent 1px), linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px); }
+/* The board grid: fine lines over the cork, under the pins. Part of the board layer like the cork;
+   its corner (-64000) is a multiple of every grid size, so lines sit on multiples of the size. */
+#grid { position: absolute; left: -64000px; top: -64000px; width: 128000px; height: 128000px; z-index: -1; pointer-events: none; --grid-line: rgba(60, 35, 10, 0.3); --gl: 1px;
+  background-image: linear-gradient(to right, var(--grid-line) var(--gl), transparent var(--gl)), linear-gradient(to bottom, var(--grid-line) var(--gl), transparent var(--gl)); }
 :root[data-theme="dark"] #grid { --grid-line: rgba(255, 235, 200, 0.18); }
 #pins { position: absolute; left: 0; top: 0; }
 #pins > .pin { z-index: 1000; }

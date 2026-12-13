@@ -4,6 +4,15 @@ Versions: a release with bug fixes only raises the last number (0.2.0 → 0.2.1)
 bigger changes raise the middle one (0.2.x → 0.3.0). Each version's section here becomes the
 text of its GitHub release.
 
+## [0.6.3] - 2026-12-13
+
+### Fixed
+- **The grid shows again.** Since 0.6.2 the cork covered the grid lines. The grid is now part of
+  the board like the cork, so panning with the grid on no longer repaints the whole screen either.
+- **Less of a hitch when a pinch zoom ends.** Making the board sharp again after zooming now draws
+  it once instead of twice (on the Android test device the pause went from about 150 ms to
+  50–70 ms on a busy board).
+
 ## [0.6.2] - 2026-12-12
 
 ### Fixed

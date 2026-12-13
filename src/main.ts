@@ -44,8 +44,7 @@ const byId = (id: string) => S.board?.pins.find((p) => p.id === id);
 const app = document.getElementById("app")!;
 app.innerHTML = `
 <div id="plane" tabindex="0" aria-label="Board">
-  <div id="grid" hidden></div>
-  <div id="world"><div id="cork"></div><svg id="hits" aria-hidden="true"></svg><svg id="strings" aria-hidden="true"></svg><svg id="strings-live" class="strings-live" aria-hidden="true"></svg><div id="pins"></div><svg id="tags" aria-hidden="true"></svg><svg id="guides" aria-hidden="true"></svg></div>
+  <div id="world"><div id="cork"></div><div id="grid" hidden></div><svg id="hits" aria-hidden="true"></svg><svg id="strings" aria-hidden="true"></svg><svg id="strings-live" class="strings-live" aria-hidden="true"></svg><div id="pins"></div><svg id="tags" aria-hidden="true"></svg><svg id="guides" aria-hidden="true"></svg></div>
   <div id="marquee" hidden></div>
 </div>
 <div class="hud hud-tl">
@@ -108,9 +107,10 @@ const toWorld = (sx: number, sy: number) => {
 const centre = () => toWorld(innerWidth / 2, innerHeight / 2);
 
 // The board is one layer marked will-change: transform, so panning and zooming stay smooth. Chromium
-// then keeps the pixels it drew at the old zoom for layers inside it (e.g. the glass folder windows
-// and the pins over them), which stay blurry after zooming in. Once zooming stops, drop the hint for
-// a frame: everything is drawn again, sharp, at the new zoom.
+// then keeps the pixels it drew at the old zoom, which look blurry after zooming in. Once zooming
+// stops, swap the hint for a frame to "opacity": the board stays its own layer (so the page isn't
+// painted again around it) but is drawn once more, sharp, at the new zoom. (Dropping the hint
+// entirely did the same but drew the board twice: on the page, then as a layer again.)
 let rasterZoom = 1;
 let resharpen = 0;
 function sharpenSoon(z: number) {
@@ -118,7 +118,8 @@ function sharpenSoon(z: number) {
   clearTimeout(resharpen);
   resharpen = window.setTimeout(() => {
     rasterZoom = S.view.z;
-    world.style.willChange = "auto";
+    gridLines();
+    world.style.willChange = "opacity";
     requestAnimationFrame(() => requestAnimationFrame(() => (world.style.willChange = "")));
   }, 250);
 }
@@ -126,20 +127,26 @@ function sharpenSoon(z: number) {
 let grid = loadGrid();
 addEventListener("pb-grid", () => {
   grid = loadGrid();
+  gridLines();
   applyView();
   if (S.board) drawStrings();
 });
 const gridEl = document.getElementById("grid")!;
+// The grid lives in the board layer (over the cork, under everything else), so panning never
+// repaints it. Its lines stay about 1 screen pixel wide: the width follows the zoom the board was
+// last drawn sharp at, so it only changes (and repaints) once zooming stops.
+function gridLines() {
+  gridEl.style.backgroundSize = `${grid.size}px ${grid.size}px`;
+  gridEl.style.setProperty("--gl", `${1 / rasterZoom}px`);
+}
+gridLines();
 
 function applyView() {
   const { x, y, z } = S.view;
   world.style.transform = `translate(${x}px, ${y}px) scale(${z})`;
-  // Grid lines move and scale with the board (hidden when they'd be closer than 6 px).
-  gridEl.hidden = !grid.show || grid.size * z < 6;
-  if (!gridEl.hidden) {
-    gridEl.style.backgroundSize = `${grid.size * z}px ${grid.size * z}px`;
-    gridEl.style.backgroundPosition = `${x}px ${y}px`;
-  }
+  // Grid lines are hidden when they'd be closer than 6 px.
+  const noGrid = !grid.show || grid.size * z < 6;
+  if (gridEl.hidden !== noGrid) gridEl.hidden = noGrid;
   sharpenSoon(z);
   const level = `${Math.round(z * 100)}%`;
   if (zLevel.textContent !== level) zLevel.textContent = level;
