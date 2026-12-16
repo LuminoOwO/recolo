@@ -4,6 +4,13 @@ Versions: a release with bug fixes only raises the last number (0.2.0 → 0.2.1)
 bigger changes raise the middle one (0.2.x → 0.3.0). Each version's section here becomes the
 text of its GitHub release.
 
+## [0.6.4] - 2026-12-16
+
+### Fixed
+- **The top bar and toolbars no longer flicker on Android.** While pinching, zooming or switching
+  the theme, Android's WebView sometimes drew the bars as empty dark boxes for a frame or two. The
+  slight blur behind the bars is turned off on touch screens, which caused it.
+
 ## [0.6.3] - 2026-12-13
 
 ### Fixed

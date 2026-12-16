@@ -264,6 +264,9 @@ html[data-strings="hidden"] #strings, html[data-strings="hidden"] #strings-live.
 .hud { position: fixed; z-index: 200; display: flex; align-items: center; gap: 4px; padding: 5px; border-radius: 7px;
   background: linear-gradient(rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0.18) 45%, rgba(190, 220, 250, 0.22) 46%, rgba(255, 255, 255, 0.3)), rgba(69, 128, 196, 0.42);
   border: 1px solid rgba(0, 0, 0, 0.6); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.6), 2px 3px 10px rgba(0, 0, 0, 0.35); backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px); }
+/* Touch devices (Android): no blur behind the bars. Android's WebView sometimes showed the bars as
+   empty dark boxes for a frame or two while the board changed under them (pinching, theme switch). */
+@media (pointer: coarse) { .hud { backdrop-filter: none; -webkit-backdrop-filter: none; } }
 :root[data-theme="dark"] .hud { background: linear-gradient(rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.04) 45%, rgba(0, 0, 0, 0.12) 46%, rgba(255, 255, 255, 0.05)), rgba(22, 34, 50, 0.78); border-color: #000; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16), 2px 3px 12px rgba(0, 0, 0, 0.6); }
 .hud button { display: inline-flex; align-items: center; gap: 5px; min-width: 0; min-height: 26px; padding: 0 9px; }
 .hud button svg { width: 16px; height: 16px; flex: none; }
