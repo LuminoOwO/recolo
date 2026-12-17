@@ -4,6 +4,13 @@ Versions: a release with bug fixes only raises the last number (0.2.0 → 0.2.1)
 bigger changes raise the middle one (0.2.x → 0.3.0). Each version's section here becomes the
 text of its GitHub release.
 
+## [0.6.5] - 2026-12-17
+
+### Fixed
+- **Checklist boxes on long items look right again.** When an item wrapped onto a second line, its
+  box was squeezed thin and the tick floated above it. Boxes now keep their size and sit on the
+  item's first line.
+
 ## [0.6.4] - 2026-12-16
 
 ### Fixed

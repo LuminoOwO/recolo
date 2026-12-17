@@ -199,7 +199,11 @@ html[data-strings="hidden"] #strings, html[data-strings="hidden"] #strings-live.
 .paper .ttl { font-size: 13px; margin-bottom: 4px; }
 .paper .body { font-size: 12.5px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
 .paper .check { display: flex; margin: 2px 0; }
-.paper .check label { color: #2d2a1e; font-size: 12.5px; white-space: normal; }
+.paper .check label { color: #2d2a1e; font-size: 12.5px; line-height: 18px; white-space: normal; align-items: flex-start; }
+/* 7.css draws the box as a flex item that may shrink: on a line that wraps it got squeezed thin and
+   centred over both lines. Keep it full size, on the first line (the tick sits on it too). */
+.paper .check label::before { flex: none; margin-top: 2px; }
+.paper .check label::after { top: 0; line-height: 18px; }
 .paper .check input:checked + label { text-decoration: line-through; opacity: 0.65; }
 .note-edit { display: block; width: 100%; min-height: 90px; resize: none; border: 1px dashed rgba(0, 0, 0, 0.25) !important; background: rgba(255, 255, 255, 0.55) !important; color: #2d2a1e !important; font: 12.5px/1.45 var(--font) !important; padding: 4px !important; outline: none; }
 
