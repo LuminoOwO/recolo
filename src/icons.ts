@@ -36,6 +36,8 @@ export const icons = {
   lock: `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 7V5a3 3 0 0 1 6 0v2" fill="none" stroke="#5b4a1c" stroke-width="1.6"/><rect x="3" y="7" width="10" height="7.5" rx="1.5" fill="#f1c84b" stroke="#8a6d16"/><circle cx="8" cy="10.6" r="1.2" fill="#6b5310"/></svg>`,
   eyeOff: `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8s-2.4 4.5-6.5 4.5S1.5 8 1.5 8z" fill="#e8eef5" stroke="#4b5d70"/><circle cx="8" cy="8" r="2.2" fill="#4b5d70"/><path d="M2.5 13.5l11-11" stroke="#b3261e" stroke-width="1.8" stroke-linecap="round"/></svg>`,
   ai: `<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3.5" y="6" width="13" height="10" rx="3" fill="#cfe3f7" stroke="#2b5f8f"/><circle cx="8" cy="11" r="1.4" fill="#2b5f8f"/><circle cx="12" cy="11" r="1.4" fill="#2b5f8f"/><path d="M10 6V3.2" stroke="#2b5f8f" stroke-width="1.4"/><circle cx="10" cy="2.6" r="1.2" fill="#d97757"/></svg>`,
+  undo: `<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7.5 3L2.5 8l5 5V10h4a3 3 0 0 1 0 6H8v2h3.5a5 5 0 0 0 0-11h-4z" fill="#5bb3f0" stroke="#1b5fa8" stroke-linejoin="round"/></svg>`,
+  redo: `<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12.5 3l5 5-5 5V10h-4a3 3 0 0 0 0 6H12v2H8.5a5 5 0 0 1 0-11h4z" fill="#5bb3f0" stroke="#1b5fa8" stroke-linejoin="round"/></svg>`,
   grid: `<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="2.5" width="15" height="15" rx="1.5" fill="#eaf4fd" stroke="#2b5f8f" stroke-width="1.4"/><path d="M7.5 2.5v15M12.5 2.5v15M2.5 7.5h15M2.5 12.5h15" stroke="#4a90d9" stroke-width="1.2"/></svg>`,
   fit: `<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4" fill="none" stroke="#2b5f8f" stroke-width="1.8"/></svg>`,
 };

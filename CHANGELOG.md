@@ -4,6 +4,12 @@ Versions: a release with bug fixes only raises the last number (0.2.0 → 0.2.1)
 bigger changes raise the middle one (0.2.x → 0.3.0). Each version's section here becomes the
 text of its GitHub release.
 
+## [0.9.0] - 2026-12-30
+
+### Added
+- **Undo and Redo buttons on touch screens**, for phones and tablets without Ctrl+Z and Ctrl+Y. They sit
+  next to the grid button and are greyed out when there is nothing to undo or redo.
+
 ## [0.8.0] - 2026-12-30
 
 ### Added

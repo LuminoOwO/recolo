@@ -285,6 +285,8 @@ html[data-strings="hidden"] #strings, html[data-strings="hidden"] #strings-live.
 .hud-br { bottom: 14px; right: 14px; }
 .hud-tools { bottom: calc(var(--tr-h, 50px) + 16px + env(safe-area-inset-bottom, 0px)); right: 8px; }
 .hud-tools:empty { display: none; }
+@media not all and (pointer: coarse) { .hud .touch-only { display: none; } }
+.hud button:disabled svg { opacity: 0.35; filter: grayscale(1); }
 .hud-br button { min-width: 28px; justify-content: center; padding: 0 6px; }
 /* The trash can, bottom left on the cork, like a desktop icon: a see-through bin with the last
    removed thing lying in it. It grows and glows when pins are dragged onto it. */
@@ -408,7 +410,7 @@ html[data-strings="hidden"] #strings, html[data-strings="hidden"] #strings-live.
   background: linear-gradient(#ffffff, #e9eef4); border: 1px solid rgba(0, 0, 0, 0.45); box-shadow: 3px 4px 8px rgba(0, 0, 0, 0.35); color: #1e1e1e; opacity: 0; pointer-events: none; transition: opacity 0.2s, transform 0.2s; }
 #toast.show { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
 #toast.error { border-color: #a52a1a; background: linear-gradient(#fff6f4, #fde1dc); }
-#toast button { min-width: 0; }
+#toast button { min-width: 0; flex: none; padding: 0 12px; }
 :root[data-theme="dark"] #toast { background: linear-gradient(#36404c, #29313b); color: #eef3f8; border-color: #000; }
 
 #drop-hint { position: fixed; inset: 14px; z-index: 900; border: 3px dashed rgba(255, 255, 255, 0.9); border-radius: 12px; background: rgba(40, 130, 220, 0.18); display: flex; align-items: center; justify-content: center; pointer-events: none; }

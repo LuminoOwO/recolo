@@ -70,6 +70,8 @@ app.innerHTML = `
     <button data-sm="behind" title="Strings behind the pins (L)" aria-label="Strings behind">${icons.stringsBehind}</button>
     <button data-sm="hidden" title="Hide strings (L)" aria-label="Hide strings">${icons.stringsHidden}</button>
   </span>
+  <button id="b-undo" class="touch-only" title="Undo (Ctrl+Z)" aria-label="Undo" disabled>${icons.undo}</button>
+  <button id="b-redo" class="touch-only" title="Redo (Ctrl+Y)" aria-label="Redo" disabled>${icons.redo}</button>
   <button id="b-grid" title="Grid: lines and snapping (Ctrl+')" aria-label="Grid" aria-pressed="false">${icons.grid}</button>
   <button id="z-out" title="Zoom out" aria-label="Zoom out">−</button>
   <button id="z-level" title="100%">100%</button>
@@ -831,6 +833,16 @@ function hist(board = S.board?.id ?? "") {
   return x;
 }
 
+/** The Undo and Redo buttons (touch screens have no Ctrl+Z): greyed out when there's nothing to do. */
+function undoButtons() {
+  const hs = hist();
+  for (const [id, steps, name] of [["b-undo", hs.undo, "Undo"], ["b-redo", hs.redo, "Redo"]] as const) {
+    const b = $(id) as HTMLButtonElement, st = steps[steps.length - 1];
+    b.disabled = !st;
+    b.title = b.ariaLabel = st ? `${name} ${st.label}` : name;
+  }
+}
+
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 function stepLabel(st: Step): string {
@@ -890,6 +902,7 @@ function record(a: Board, b: Board, key?: string) {
     if (hs.undo.length > 100) hs.undo.shift();
   }
   hs.redo = [];
+  undoButtons();
 }
 
 /** Runs several changes as one undo step. */
@@ -921,6 +934,7 @@ async function undo() {
   if (!st) return toast("Nothing to undo");
   if (await applySnap(st.before)) hs.redo.push(st);
   else hs.undo.push(st);
+  undoButtons();
 }
 
 async function redo() {
@@ -930,6 +944,7 @@ async function redo() {
   if (!st) return toast("Nothing to redo");
   if (await applySnap(st.after)) hs.undo.push(st);
   else hs.redo.push(st);
+  undoButtons();
 }
 
 function setBoard(b: Board) {
@@ -939,6 +954,7 @@ function setBoard(b: Board) {
   S.base = structuredClone(b);
   updateTrash();
   if (switched) {
+    undoButtons();
     rendered.clear();
     pinsEl.innerHTML = "";
     S.selected.clear();
@@ -3077,8 +3093,9 @@ const touchUi = () => matchMedia("(pointer: coarse)").matches;
     // Phones: the trash can joins the top bar too (the bottom left holds the toolbar there).
     into.append($("b-tray"), $("b-theme"), $("b-settings"));
     // Phones have no room for more in the bottom row: a small bar of its own above it, on the right.
-    if (phone.matches) tools.append($("b-grid"));
-    else $("z-out").before($("b-grid"));
+    const own = [$("b-undo"), $("b-redo"), $("b-grid")];
+    if (phone.matches) tools.append(...own);
+    else $("z-out").before(...own);
     sizes();
   };
   const sizes = () => {
@@ -3188,6 +3205,8 @@ $("z-level").addEventListener("click", () => {
 $("z-fit").addEventListener("click", fit);
 $("b-grid").setAttribute("aria-pressed", String(grid.on));
 $("b-grid").addEventListener("click", toggleGrid);
+$("b-undo").addEventListener("click", undo);
+$("b-redo").addEventListener("click", redo);
 document.addEventListener("pointerdown", (e) => {
   const t = e.target as Element;
   if (boardsOpen && !t.closest("#boards, #b-boards, .pb-dialog, .shade")) toggleBoards(false);
