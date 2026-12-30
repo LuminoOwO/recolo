@@ -70,11 +70,13 @@ app.innerHTML = `
     <button data-sm="behind" title="Strings behind the pins (L)" aria-label="Strings behind">${icons.stringsBehind}</button>
     <button data-sm="hidden" title="Hide strings (L)" aria-label="Hide strings">${icons.stringsHidden}</button>
   </span>
+  <button id="b-grid" title="Grid: lines and snapping (Ctrl+')" aria-label="Grid" aria-pressed="false">${icons.grid}</button>
   <button id="z-out" title="Zoom out" aria-label="Zoom out">−</button>
   <button id="z-level" title="100%">100%</button>
   <button id="z-in" title="Zoom in" aria-label="Zoom in">+</button>
   <button id="z-fit" title="Show everything" aria-label="Show everything">${icons.fit}</button>
 </div>
+<div class="hud hud-tools" role="group" aria-label="Board tools"></div>
 <div id="trash" role="button" tabindex="0" aria-label="Trash" title="Trash (T): drag pins here to remove them; click to put them back"><span class="bin"></span><span class="bin-label">Trash</span></div>
 <div id="empty" class="hud" hidden><div><b>An empty board</b>Press <b style="display:inline;font-size:inherit">N</b> for a note, paste a link or picture, drop files here, or right-click the cork.</div></div>
 <div id="drop-hint" hidden><div>Drop to pin here</div></div>
@@ -159,6 +161,7 @@ function bakeSoon(z: number) {
 let grid = loadGrid();
 addEventListener("pb-grid", () => {
   grid = loadGrid();
+  $("b-grid").setAttribute("aria-pressed", String(grid.on));
   gridLines();
   applyView();
   if (S.board) drawStrings();
@@ -178,7 +181,7 @@ function applyView() {
   bakeSoon(z);
   world.style.transform = `translate(${x}px, ${y}px) scale(${z / rasterZoom})`;
   // Grid lines are hidden when they'd be closer than 6 px.
-  const noGrid = !grid.show || grid.size * z < 6;
+  const noGrid = !grid.on || grid.size * z < 6;
   if (gridEl.hidden !== noGrid) gridEl.hidden = noGrid;
   const level = `${Math.round(z * 100)}%`;
   if (zLevel.textContent !== level) zLevel.textContent = level;
@@ -1997,8 +2000,14 @@ function dragMove(e: PointerEvent) {
     case "resize": {
       const p = byId(drag.id)!;
       const z = S.view.z;
-      p.w = Math.max(220, Math.round(drag.w + (e.clientX - drag.sx) / z));
-      p.h = Math.max(140, Math.round(drag.h + (e.clientY - drag.sy) / z));
+      // With the grid on, the dragged corner snaps to it (Alt: freely), never below the smallest size.
+      const edge = (from: number, size: number, min: number) => {
+        if (!grid.on || e.altKey) return Math.max(min, Math.round(size));
+        const g = grid.size, to = Math.max(Math.round((from + size) / g), Math.ceil((from + min) / g)) * g;
+        return to - from;
+      };
+      p.w = edge(p.x, drag.w + (e.clientX - drag.sx) / z, 220);
+      p.h = edge(p.y, drag.h + (e.clientY - drag.sy) / z, 140);
       place(pinsEl.querySelector<HTMLElement>(`[data-id="${drag.id}"]`)!, p);
       // Only the folder's own strings move (its pushpin sits in the middle of its top edge).
       drawLive(new Set([drag.id]));
@@ -2035,7 +2044,7 @@ function dragDelta(d: { sx: number; sy: number; start: Map<string, { x: number; 
     }
   }
   const anchor = d.start.get(d.id);
-  if (grid.snap && !e.altKey && anchor) {
+  if (grid.on && !e.altKey && anchor) {
     if (!snapX) dx = Math.round((anchor.x + dx) / grid.size) * grid.size - anchor.x;
     if (!snapY) dy = Math.round((anchor.y + dy) / grid.size) * grid.size - anchor.y;
   }
@@ -2526,7 +2535,7 @@ const KEYS: [string, string][] = [
   ["Ctrl+1", "Zoom to 100%"],
   ["F", "Zoom to the selection"],
   ["L", "Strings: on top / behind the pins / hidden"],
-  ["Ctrl+'", "Show / hide the grid"],
+  ["Ctrl+'", "Grid on / off (lines and snapping)"],
   ["B", "Boards list"],
   ["Ctrl+PgDn / Ctrl+PgUp", "Next / previous board"],
   ["I", "From Claude tray (when pins wait there)"],
@@ -2561,6 +2570,11 @@ function showKeys() {
     }
   });
   find.focus();
+}
+
+function toggleGrid() {
+  saveGrid({ ...grid, on: !grid.on });
+  toast(grid.on ? "Grid on: pins snap to the lines" : "Grid off");
 }
 
 /** Esc during a drag: put everything back where it was. */
@@ -2619,10 +2633,7 @@ document.addEventListener("keydown", (e) => {
       g: newFolder,
       "0": fit,
       "1": () => zoomAt(innerWidth / 2, innerHeight / 2, 1 / S.view.z),
-      "'": () => {
-        saveGrid({ ...grid, show: !grid.show });
-        toast(grid.show ? "Grid shown" : "Grid hidden");
-      },
+      "'": toggleGrid,
       ",": () => showSettings(),
       s: () => (S.selected.size === 1 ? saveCopy([...S.selected][0]) : undefined),
       f: () => showSearch(),
@@ -3060,11 +3071,14 @@ document.addEventListener(
 const touchUi = () => matchMedia("(pointer: coarse)").matches;
 {
   const phone = matchMedia("(max-width: 560px)");
-  const tl = document.querySelector<HTMLElement>(".hud-tl")!, tr = document.querySelector<HTMLElement>(".hud-tr")!, br = document.querySelector<HTMLElement>(".hud-br")!;
+  const tl = document.querySelector<HTMLElement>(".hud-tl")!, tr = document.querySelector<HTMLElement>(".hud-tr")!, br = document.querySelector<HTMLElement>(".hud-br")!, tools = document.querySelector<HTMLElement>(".hud-tools")!;
   const place = () => {
     const into = phone.matches ? tl : tr;
     // Phones: the trash can joins the top bar too (the bottom left holds the toolbar there).
     into.append($("b-tray"), $("b-theme"), $("b-settings"));
+    // Phones have no room for more in the bottom row: a small bar of its own above it, on the right.
+    if (phone.matches) tools.append($("b-grid"));
+    else $("z-out").before($("b-grid"));
     sizes();
   };
   const sizes = () => {
@@ -3172,6 +3186,8 @@ $("z-level").addEventListener("click", () => {
   zoomAt(c.x, c.y, 1 / S.view.z);
 });
 $("z-fit").addEventListener("click", fit);
+$("b-grid").setAttribute("aria-pressed", String(grid.on));
+$("b-grid").addEventListener("click", toggleGrid);
 document.addEventListener("pointerdown", (e) => {
   const t = e.target as Element;
   if (boardsOpen && !t.closest("#boards, #b-boards, .pb-dialog, .shade")) toggleBoards(false);

@@ -283,6 +283,8 @@ html[data-strings="hidden"] #strings, html[data-strings="hidden"] #strings-live.
 .hud-tl { top: 14px; left: 14px; }
 .hud-tr { top: 14px; right: 14px; }
 .hud-br { bottom: 14px; right: 14px; }
+.hud-tools { bottom: calc(var(--tr-h, 50px) + 16px + env(safe-area-inset-bottom, 0px)); right: 8px; }
+.hud-tools:empty { display: none; }
 .hud-br button { min-width: 28px; justify-content: center; padding: 0 6px; }
 /* The trash can, bottom left on the cork, like a desktop icon: a see-through bin with the last
    removed thing lying in it. It grows and glows when pins are dragged onto it. */
@@ -320,6 +322,7 @@ html[data-strings="hidden"] #strings, html[data-strings="hidden"] #strings-live.
 #keys-find { width: 100%; box-sizing: border-box; margin: 0 0 8px; }
 .keys-none { margin: 6px 0; opacity: 0.7; }
 :root[data-theme="dark"] #z-fit svg path { stroke: #9cc9f2; }
+:root[data-theme="dark"] #b-grid svg rect { fill: #22384f; stroke: #9cc9f2; }
 #board-name { margin: 0 6px 0 6px; font: 600 15px "Segoe UI", "Noto Sans", sans-serif; color: var(--hud-text); text-shadow: var(--hud-glow); cursor: text; max-width: 40vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #tray-count { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; font-size: 11px; line-height: 18px; color: #fff; background: radial-gradient(circle at 35% 30%, #ffc6a8, #e8662a 55%, #8a2e08); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4); }
 #b-tray { animation: pulse 2.4s ease-in-out infinite; }
@@ -428,6 +431,7 @@ html[data-strings="hidden"] #strings, html[data-strings="hidden"] #strings-live.
   .hud-tr { top: auto; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); left: 8px; right: auto; flex-wrap: wrap; max-width: calc(100vw - 24px - var(--br-w, 96px)); }
   .hud-br { bottom: calc(8px + env(safe-area-inset-bottom, 0px)); right: 8px; height: var(--tr-h, auto); align-items: stretch; }
   .hud-br .seg { display: flex; }
+  #toast { bottom: calc(var(--tr-h, 50px) * 2 + 32px + env(safe-area-inset-bottom, 0px)); }
   /* Every toolbar button is the same square, big enough to tap: 40 px, 34 px on narrow phones so the
      bottom row still fits in one line. */
   .hud button { width: var(--hb); min-width: var(--hb); height: var(--hb); min-height: var(--hb); padding: 0; justify-content: center; }

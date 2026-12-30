@@ -118,7 +118,7 @@ function syncSection(box: HTMLElement, first: SyncStatus): () => void {
   });
 }
 
-/** "Board": pin snapping, grid snapping/lines and string fading (this device; takes effect right away). */
+/** "Board": pin snapping, the grid and string fading (this device; takes effect right away). */
 function gridFieldset(): string {
   const g = loadGrid();
   const names: Record<number, string> = { 20: "Small (20)", 40: "Medium (40)", 80: "Large (80)" };
@@ -127,22 +127,20 @@ function gridFieldset(): string {
         <div class="field-row"><input type="checkbox" id="s-hold" ${g.hold ? "checked" : ""}/><label for="s-hold">Hold the mouse on the cork, then drag, to select (touch screens always can)</label></div>
         <div class="field-row"><input type="checkbox" id="s-fade" ${g.fade ? "checked" : ""}/><label for="s-fade">Fade strings where they cross text</label></div>
         <div class="field-row"><input type="checkbox" id="s-pin-snap" ${g.pins ? "checked" : ""}/><label for="s-pin-snap">Snap pins to each other (blue guide lines; hold Alt to place freely)</label></div>
-        <div class="field-row"><input type="checkbox" id="s-grid-snap" ${g.snap ? "checked" : ""}/><label for="s-grid-snap">Snap pins to the grid when dragging (hold Alt to place freely)</label></div>
-        <div class="field-row"><input type="checkbox" id="s-grid-show" ${g.show ? "checked" : ""}/><label for="s-grid-show">Show the grid</label></div>
+        <div class="field-row"><input type="checkbox" id="s-grid" ${g.on ? "checked" : ""}/><label for="s-grid">Grid: show the lines and snap pins and folder edges to them (hold Alt to place freely)</label></div>
         <div class="field-row"><label for="s-grid-size">Spacing</label>
           <select id="s-grid-size">${GRID_SIZES.map((n) => `<option value="${n}" ${n === g.size ? "selected" : ""}>${names[n]}</option>`).join("")}</select></div>
       </fieldset>`;
 }
 function bindGrid(win: HTMLElement) {
   const read = () => ({
-    snap: win.querySelector<HTMLInputElement>("#s-grid-snap")!.checked,
-    show: win.querySelector<HTMLInputElement>("#s-grid-show")!.checked,
+    on: win.querySelector<HTMLInputElement>("#s-grid")!.checked,
     size: Number(win.querySelector<HTMLSelectElement>("#s-grid-size")!.value),
     fade: win.querySelector<HTMLInputElement>("#s-fade")!.checked,
     pins: win.querySelector<HTMLInputElement>("#s-pin-snap")!.checked,
     hold: win.querySelector<HTMLInputElement>("#s-hold")!.checked,
   });
-  win.querySelectorAll("#s-hold, #s-fade, #s-pin-snap, #s-grid-snap, #s-grid-show, #s-grid-size").forEach((el) => el.addEventListener("change", () => saveGrid(read())));
+  win.querySelectorAll("#s-hold, #s-fade, #s-pin-snap, #s-grid, #s-grid-size").forEach((el) => el.addEventListener("change", () => saveGrid(read())));
 }
 
 /** As the web page of recolo-server: who is logged in, and logging out. */

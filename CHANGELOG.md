@@ -4,6 +4,18 @@ Versions: a release with bug fixes only raises the last number (0.2.0 → 0.2.1)
 bigger changes raise the middle one (0.2.x → 0.3.0). Each version's section here becomes the
 text of its GitHub release.
 
+## [0.8.0] - 2026-12-30
+
+### Added
+- **One grid switch.** The new grid button (bottom right, or Ctrl+') turns the lines and snapping to them
+  on and off together. Phones have the button too, above the bottom toolbar. Spacing stays in
+  Settings → Board.
+- **Folder edges snap to the grid** when you resize a folder. Hold Alt to size it freely.
+
+### Changed
+- **Snapping is off until you want it.** Pins no longer snap to each other by default; switch it on in
+  Settings → Board. Anyone who had it on through the old default starts with it off as well.
+
 ## [0.7.2] - 2026-12-30
 
 ### Fixed
