@@ -33,6 +33,9 @@ class MainActivity : TauriActivity() {
 
   override fun onWebViewCreate(webView: WebView) {
     page = webView
+    // The system's text size would make the cards bigger than on other devices. The page gets it as
+    // a number and uses it for menus and windows only (textSize).
+    webView.settings.textZoom = 100
     webView.addJavascriptInterface(Page(this), "RecoloAndroid")
   }
 
@@ -102,6 +105,9 @@ class MainActivity : TauriActivity() {
 
 /** What the page can call as window.RecoloAndroid. */
 class Page(private val activity: MainActivity) : Reminders.Page(activity) {
+  /** The text size set in Android's settings (1.0: normal). */
+  @JavascriptInterface fun textSize(): Float = activity.resources.configuration.fontScale
+
   /** Opens a file kept in a board in another app, which may read just this file. Returns what went wrong. */
   @JavascriptInterface fun openFile(board: String, asset: String): String {
     val assets = File(activity.dataDir, "recolo/boards/$board/assets").canonicalFile

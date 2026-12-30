@@ -1,7 +1,16 @@
 /* Recolo: a cork pinwall in a Windows 7 (7.css) shell. Light and dark. */
 
+/* The same font on every platform, or the same text would wrap differently and make the cards of one
+ * board bigger on one device than on another. Selawik (Microsoft, SIL Open Font License) is as wide as
+ * Segoe UI, Windows 7's font. */
+@font-face { font-family: "Selawik"; src: url("./fonts/selawkl.woff2") format("woff2"); font-weight: 300; font-display: block; }
+@font-face { font-family: "Selawik"; src: url("./fonts/selawk.woff2") format("woff2"); font-weight: 400; font-display: block; }
+@font-face { font-family: "Selawik"; src: url("./fonts/selawksb.woff2") format("woff2"); font-weight: 600; font-display: block; }
+@font-face { font-family: "Selawik"; src: url("./fonts/selawkb.woff2") format("woff2"); font-weight: 700; font-display: block; }
 :root {
-  --font: 9pt "Segoe UI", "SegoeUI", "Noto Sans", Ubuntu, "DejaVu Sans", sans-serif;
+  --family: "Selawik", "Segoe UI", "Noto Sans", Ubuntu, "DejaVu Sans", sans-serif;
+  /* --text: Android's own text size setting (main.ts); the cards don't follow it. */
+  --font: calc(9pt * var(--text, 1)) var(--family);
   --w7-font: var(--font);
   --cork: #b88450;
   --vignette: rgba(70, 36, 10, 0.45);
@@ -55,7 +64,8 @@
 
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; }
-body { font: var(--font); background: var(--cork); -webkit-tap-highlight-color: transparent; }
+/* geometricPrecision: exact letter widths. Rounded to whole pixels (Linux), lines would wrap differently again. */
+body { text-rendering: geometricPrecision; font: var(--font); background: var(--cork); -webkit-tap-highlight-color: transparent; }
 button { font: var(--font); }
 :root[data-theme="dark"] button { color: var(--w7-el-c); }
 :root[data-theme="dark"] .window-body,
@@ -114,6 +124,8 @@ button { font: var(--font); }
   background-image: linear-gradient(to right, var(--grid-line) var(--gl), transparent var(--gl)), linear-gradient(to bottom, var(--grid-line) var(--gl), transparent var(--gl)); }
 :root[data-theme="dark"] #grid { --grid-line: rgba(255, 235, 200, 0.18); }
 #pins { position: absolute; left: 0; top: 0; }
+/* Cards are the same size everywhere, whatever text size this device uses for its menus. */
+#pins { --font: 9pt var(--family); --w7-font: var(--font); font: var(--font); -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 #pins > .pin { z-index: 1000; }
 
 #strings, #strings-live { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; z-index: 999; }
@@ -121,7 +133,7 @@ button { font: var(--font); }
 #strings-live { display: none; will-change: transform; }
 #strings-live.on { display: block; }
 #strings-live .tag rect { fill: rgba(255, 255, 255, 0.9); stroke: rgba(0, 0, 0, 0.45); }
-#strings-live .tag text { font: 11px "Segoe UI", "Noto Sans", sans-serif; text-anchor: middle; fill: #1e395b; }
+#strings-live .tag text { font: 11px var(--family); text-anchor: middle; fill: #1e395b; }
 :root[data-theme="dark"] #strings-live .tag rect { fill: rgba(30, 40, 52, 0.92); stroke: rgba(150, 190, 230, 0.5); }
 :root[data-theme="dark"] #strings-live .tag text { fill: #dbe8f5; }
 /* String labels: above every pin (pins use 1000 + n), below the edge tools. */
@@ -181,7 +193,7 @@ html[data-strings="hidden"] #strings, html[data-strings="hidden"] #strings-live.
 #guides path.gap { stroke-dasharray: none; stroke-width: 2.5; stroke-linecap: butt; }
 :root[data-theme="dark"] #guides path { stroke: #5aa9f0; filter: drop-shadow(0 0 1.5px rgba(0, 0, 0, 0.9)); }
 #tags .tag rect { fill: rgba(255, 255, 255, 0.9); stroke: rgba(0, 0, 0, 0.45); }
-#tags .tag text { font: 11px "Segoe UI", "Noto Sans", sans-serif; text-anchor: middle; fill: #1e395b; }
+#tags .tag text { font: 11px var(--family); text-anchor: middle; fill: #1e395b; }
 :root[data-theme="dark"] #tags .tag rect { fill: rgba(30, 40, 52, 0.92); stroke: rgba(150, 190, 230, 0.5); }
 :root[data-theme="dark"] #tags .tag text { fill: #dbe8f5; }
 
@@ -329,7 +341,7 @@ html[data-strings="hidden"] #strings, html[data-strings="hidden"] #strings-live.
 #trash { position: fixed; z-index: 210; background: none; border: 0; box-shadow: none; min-width: 0; min-height: 0; height: auto; text-shadow: none; left: 10px; bottom: 8px; display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 4px 6px 3px; border-radius: 4px; cursor: pointer; user-select: none; -webkit-user-select: none; outline: none; }
 #trash .bin { display: block; width: 58px; height: 58px; transition: transform 0.12s ease; transform-origin: 50% 90%; }
 #trash .bin svg { width: 100%; height: 100%; display: block; overflow: visible; }
-#trash .bin-label { font: 12px "Segoe UI", "Noto Sans", sans-serif; color: #fff; text-shadow: 0 0 3px #000, 0 1px 2px #000, 0 0 6px rgba(0, 0, 0, 0.7); }
+#trash .bin-label { font: 12px var(--family); color: #fff; text-shadow: 0 0 3px #000, 0 1px 2px #000, 0 0 6px rgba(0, 0, 0, 0.7); }
 #trash:hover, #trash:focus-visible { background: linear-gradient(rgba(220, 238, 255, 0.35), rgba(160, 200, 240, 0.28)); box-shadow: inset 0 0 0 1px rgba(200, 225, 255, 0.75); }
 #trash.drop-target { background: linear-gradient(rgba(220, 238, 255, 0.5), rgba(130, 185, 240, 0.45)); box-shadow: inset 0 0 0 1px rgba(210, 232, 255, 0.95), 0 0 16px 3px rgba(120, 190, 255, 0.75); }
 #trash.drop-target .bin { transform: scale(1.14); }
@@ -361,7 +373,7 @@ html[data-strings="hidden"] #strings, html[data-strings="hidden"] #strings-live.
 .keys-none { margin: 6px 0; opacity: 0.7; }
 :root[data-theme="dark"] #z-fit svg path { stroke: #9cc9f2; }
 :root[data-theme="dark"] #b-grid svg rect { fill: #22384f; stroke: #9cc9f2; }
-#board-name { margin: 0 6px 0 6px; font: 600 15px "Segoe UI", "Noto Sans", sans-serif; color: var(--hud-text); text-shadow: var(--hud-glow); cursor: text; max-width: 40vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#board-name { margin: 0 6px 0 6px; font: 600 15px var(--family); color: var(--hud-text); text-shadow: var(--hud-glow); cursor: text; max-width: 40vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #tray-count { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; font-size: 11px; line-height: 18px; color: #fff; background: radial-gradient(circle at 35% 30%, #ffc6a8, #e8662a 55%, #8a2e08); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4); }
 #b-tray { animation: pulse 2.4s ease-in-out infinite; }
 @keyframes pulse { 50% { box-shadow: 0 0 10px 2px rgba(255, 150, 80, 0.8), var(--w7-el-sd); } }
@@ -418,7 +430,7 @@ html[data-strings="hidden"] #strings, html[data-strings="hidden"] #strings-live.
 .tray-list button { min-width: 0; padding: 0 8px; }
 .tray-list li { touch-action: none; cursor: grab; }
 .tray-ghost { position: fixed; z-index: 100002; transform: translate(-50%, -50%) rotate(-2deg); max-width: 220px; padding: 6px 10px; pointer-events: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  font: 12px "Segoe UI", "Noto Sans", sans-serif; color: #1e395b; background: #fffbe0; border: 1px solid rgba(0, 0, 0, 0.25); border-radius: 2px; box-shadow: 2px 4px 10px rgba(0, 0, 0, 0.35); opacity: 0.92; }
+  font: 12px var(--family); color: #1e395b; background: #fffbe0; border: 1px solid rgba(0, 0, 0, 0.25); border-radius: 2px; box-shadow: 2px 4px 10px rgba(0, 0, 0, 0.35); opacity: 0.92; }
 :root[data-theme="dark"] .tray-ghost { color: #e6edf5; background: #2b3440; border-color: #000; }
 .mi-icon { width: 16px; height: 16px; flex: none; display: inline-flex; }
 .mi-icon svg { width: 16px; height: 16px; }
@@ -451,7 +463,7 @@ html[data-strings="hidden"] #strings, html[data-strings="hidden"] #strings-live.
 
 #drop-hint { position: fixed; inset: 14px; z-index: 900; border: 3px dashed rgba(255, 255, 255, 0.9); border-radius: 12px; background: rgba(40, 130, 220, 0.18); display: flex; align-items: center; justify-content: center; pointer-events: none; }
 #drop-hint[hidden] { display: none; }
-#drop-hint div { font: 600 20px "Segoe UI", sans-serif; color: #fff; text-shadow: 0 0 10px #000; }
+#drop-hint div { font: 600 20px var(--family); color: #fff; text-shadow: 0 0 10px #000; }
 
 @supports (padding: env(safe-area-inset-top)) {
   .hud-tl { top: calc(14px + env(safe-area-inset-top)); }
@@ -618,7 +630,7 @@ input[type="checkbox"]:checked + label::after { top: 1px; }
 .keys { width: 100%; border: 0; border-collapse: collapse; background: none; table-layout: auto; white-space: normal; font-size: 12px; margin: 2px 0 4px; color: inherit; }
 .keys tr > td { height: auto; border: 0; padding: 3px 14px 3px 0; vertical-align: top; white-space: normal; overflow: visible; }
 .keys td:first-child { white-space: nowrap; }
-.keys kbd, .key-row kbd { font: 11px "Segoe UI", "Noto Sans", sans-serif; padding: 1px 5px; border: 1px solid rgba(0, 0, 0, 0.3); border-bottom-width: 2px; border-radius: 3px; background: rgba(255, 255, 255, 0.6); }
+.keys kbd, .key-row kbd { font: 11px var(--family); padding: 1px 5px; border: 1px solid rgba(0, 0, 0, 0.3); border-bottom-width: 2px; border-radius: 3px; background: rgba(255, 255, 255, 0.6); }
 :root[data-theme="dark"] .keys kbd, :root[data-theme="dark"] .key-row kbd { background: rgba(255, 255, 255, 0.08); border-color: rgba(255, 255, 255, 0.3); }
 .pb-menu .mi-custom { padding-left: 6px; gap: 14px; }
 
@@ -652,14 +664,14 @@ button:focus-visible { outline: none; box-shadow: inset 0 0 0 1px #34deffdd, var
 
 /* ---------- reminders and alarms ---------- */
 /* The badge hangs on the lower left corner of the pin. */
-.rem-badge { position: absolute; left: 8px; bottom: -11px; z-index: 6; display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 8px 0 4px; box-sizing: border-box; border-radius: 10px; font: 11px/1 "Segoe UI", "Noto Sans", sans-serif; white-space: nowrap; cursor: pointer;
+.rem-badge { position: absolute; left: 8px; bottom: -11px; z-index: 6; display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 8px 0 4px; box-sizing: border-box; border-radius: 10px; font: 11px/1 var(--family); white-space: nowrap; cursor: pointer;
   color: #1e395b; background: linear-gradient(#ffffff, #dcebf8); border: 1px solid #7f9db9; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35); }
 .rem-badge svg { width: 14px; height: 14px; }
 :root[data-theme="dark"] .rem-badge { color: #dbe8f5; background: linear-gradient(#3a4a5c, #263340); border-color: #101820; }
 .rem-badge.due, :root[data-theme="dark"] .rem-badge.due { color: #fff; background: linear-gradient(#e8695c, #b8281b); border-color: #7d1414; }
 .card.alarm { padding: 18px 12px 10px; }
 .al-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.al-time { font: 300 40px/1 "Segoe UI Light", "Segoe UI", "Noto Sans", sans-serif; font-variant-numeric: tabular-nums; }
+.al-time { font: 300 40px/1 var(--family); font-variant-numeric: tabular-nums; }
 .card.alarm .ttl { margin-top: 6px; font-size: 13px; }
 .card.alarm .desc { font-size: 11.5px; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; }
 .card.alarm .sub { margin-top: 2px; white-space: normal; }

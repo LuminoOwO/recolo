@@ -187,3 +187,5 @@ src/                   the board (TypeScript + 7.css, no framework)
 ## License
 
 MIT
+
+The bundled font [Selawik](https://github.com/microsoft/Selawik) is © Microsoft, under the SIL Open Font License 1.1 (`public/Selawik-LICENSE.txt`).

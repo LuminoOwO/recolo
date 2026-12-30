@@ -4,6 +4,15 @@ Versions: a release with bug fixes only raises the last number (0.2.0 → 0.2.1)
 bigger changes raise the middle one (0.2.x → 0.3.0). Each version's section here becomes the
 text of its GitHub release.
 
+## [0.18.1] - 2026-12-30
+
+### Fixed
+- **Cards are the same size on every device.** Each system used its own font (Segoe UI, Noto Sans, Roboto…), so the
+  same text wrapped differently and cards came out taller on one device than on another. Recolo now brings its own:
+  Selawik, Microsoft's open font with the widths of Segoe UI. (Letters it doesn't have, like Cyrillic or emoji,
+  still come from the system.)
+- Android: the phone's text size setting no longer makes the cards on a board bigger, only menus and windows.
+
 ## [0.18.0] - 2026-12-30
 
 ### Added

@@ -3887,9 +3887,25 @@ function showLogin() {
 addEventListener("pb-login", showLogin);
 addEventListener("pb-reload", () => reload());
 
+// ---------- text ----------
+/** Menus and windows follow Android's text size; the cards don't, a board is the same size everywhere. */
+function textSize() {
+  const t = android?.textSize?.() ?? 1;
+  document.documentElement.style.setProperty("--text", String(Math.min(1.6, Math.max(0.8, t || 1))));
+}
+textSize();
+document.addEventListener("visibilitychange", () => document.hidden || textSize());
+/** Our font (style.css). Cards are measured, so it has to be there before the first one is drawn. */
+const fonts = Promise.all([300, 400, 600, 700].map((w) => document.fonts.load(`${w} 12px Selawik`))).catch(() => {});
+
 // ---------- start ----------
 (async () => {
-  await init();
+  await Promise.all([init(), Promise.race([fonts, new Promise((r) => setTimeout(r, 2000))])]);
+  // Slower than that: measured again when it arrives.
+  fonts.then(() => {
+    textCache.clear();
+    if (S.board) drawStrings();
+  });
   if (inTauri) platform = (await api.info().catch(() => null))?.engine === "android-webview" ? "android" : "desktop";
   else if (android) platform = "android"; // tests
   // Tests of the desktop-only bits in the browser preview (mock data only, never a server).

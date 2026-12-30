@@ -46,6 +46,8 @@ interface Android {
   allowed(): boolean;
   ask(): void;
   // MainActivity.kt
+  /** The text size set in Android's settings (1: normal). */
+  textSize?(): number;
   /** Opens a file kept in a board in another app; says what's wrong if that can't be done. */
   openFile(board: string, asset: string): string;
 }
