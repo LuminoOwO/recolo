@@ -44,7 +44,7 @@ const byId = (id: string) => S.board?.pins.find((p) => p.id === id);
 const app = document.getElementById("app")!;
 app.innerHTML = `
 <div id="plane" tabindex="0" aria-label="Board">
-  <div id="world"><div id="cork"></div><div id="grid" hidden></div><svg id="hits" aria-hidden="true"></svg><svg id="strings" aria-hidden="true"></svg><svg id="strings-live" class="strings-live" aria-hidden="true"></svg><div id="pins"></div><svg id="tags" aria-hidden="true"></svg><svg id="guides" aria-hidden="true"></svg></div>
+  <div id="world"><div id="cork" class="cork"></div><div class="cork" hidden></div><div id="baked"><div id="grid" hidden></div><svg id="hits" aria-hidden="true"></svg><svg id="strings" aria-hidden="true"></svg><svg id="strings-live" class="strings-live" aria-hidden="true"></svg><div id="pins"></div><svg id="tags" aria-hidden="true"></svg><svg id="guides" aria-hidden="true"></svg></div></div>
   <div id="marquee" hidden></div>
 </div>
 <div class="hud hud-tl">
@@ -84,6 +84,7 @@ app.innerHTML = `
 
 const plane = document.getElementById("plane")!;
 const world = document.getElementById("world")!;
+const baked = document.getElementById("baked")!;
 const pinsEl = document.getElementById("pins")!;
 const svg = document.getElementById("strings") as unknown as SVGSVGElement;
 // Click areas of the strings: always behind the cards, so a string drawn over a card never takes
@@ -106,21 +107,52 @@ const toWorld = (sx: number, sy: number) => {
 };
 const centre = () => toWorld(innerWidth / 2, innerHeight / 2);
 
-// The board is one layer marked will-change: transform, so panning and zooming stay smooth. Chromium
-// then keeps the pixels it drew at the old zoom, which look blurry after zooming in. Once zooming
-// stops, swap the hint for a frame to "opacity": the board stays its own layer (so the page isn't
-// painted again around it) but is drawn once more, sharp, at the new zoom. (Dropping the hint
-// entirely did the same but drew the board twice: on the page, then as a layer again.)
+// The board is one layer marked will-change: transform, so panning and zooming stay smooth: the
+// graphics chip moves and scales what's drawn already, which looks blurry after zooming in and, on
+// phones, leaves far-away parts undrawn while zooming out. So the zoom is split in two: #baked, inside
+// the layer, holds the part the board is drawn at (rasterZoom); #world scales that to the current zoom.
+// Once zooming stops (or gets far from it) the zoom is baked in and the board drawn again, sharp. The
+// layer itself stays the same, so the old drawing remains on screen until the new one is ready. (Making
+// Chromium redraw through will-change blanked the whole board for a frame on Android.)
 let rasterZoom = 1;
 let resharpen = 0;
-function sharpenSoon(z: number) {
-  if (z === rasterZoom) return;
+function bake() {
   clearTimeout(resharpen);
+  if (rasterZoom === S.view.z) return;
+  rasterZoom = S.view.z;
+  gridLines();
+  baked.style.transform = `scale(${rasterZoom})`;
+  corkBake();
+}
+// The cork is baked the same way, but in layers of its own, two of them: the new one is drawn under
+// the old one, which goes only when that has had time to appear. Otherwise the texture would vanish
+// for a frame.
+const corks = [...world.querySelectorAll<HTMLElement>(".cork")].map((el) => ({ el, zoom: 1 }));
+let corkSwap = 0;
+function corkBake() {
+  const [front, back] = corks;
+  front.el.style.transform = `scale(${rasterZoom / front.zoom})`;
+  back.zoom = rasterZoom;
+  back.el.style.setProperty("--raster", String(rasterZoom));
+  back.el.style.transform = "";
+  back.el.style.zIndex = "-2";
+  front.el.style.zIndex = "-1";
+  back.el.hidden = false;
+  clearTimeout(corkSwap);
+  corkSwap = window.setTimeout(() => {
+    front.el.hidden = true;
+    corks.reverse();
+  }, 120);
+}
+
+/** Called with every change of the view, before #world gets its transform. */
+function bakeSoon(z: number) {
+  clearTimeout(resharpen);
+  if (z === rasterZoom) return;
+  if (z < rasterZoom * 0.5 || z > rasterZoom * 3) return bake();
   resharpen = window.setTimeout(() => {
-    rasterZoom = S.view.z;
-    gridLines();
-    world.style.willChange = "opacity";
-    requestAnimationFrame(() => requestAnimationFrame(() => (world.style.willChange = "")));
+    bake();
+    applyView();
   }, 250);
 }
 
@@ -143,11 +175,11 @@ gridLines();
 
 function applyView() {
   const { x, y, z } = S.view;
-  world.style.transform = `translate(${x}px, ${y}px) scale(${z})`;
+  bakeSoon(z);
+  world.style.transform = `translate(${x}px, ${y}px) scale(${z / rasterZoom})`;
   // Grid lines are hidden when they'd be closer than 6 px.
   const noGrid = !grid.show || grid.size * z < 6;
   if (gridEl.hidden !== noGrid) gridEl.hidden = noGrid;
-  sharpenSoon(z);
   const level = `${Math.round(z * 100)}%`;
   if (zLevel.textContent !== level) zLevel.textContent = level;
   // Remembered per board, a moment after it stops moving (not on every frame).
@@ -752,7 +784,7 @@ function edgeTools() {
     const v = await dialog("Label the string", [{ name: "label", label: "Label", value: e.label ?? "" }]);
     if (v) run(() => api.connect(S.board!.id, e.from, e.to, v.label));
   });
-  world.append(bar);
+  baked.append(bar);
 }
 
 // ---------- talking to the backend ----------

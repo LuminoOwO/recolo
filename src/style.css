@@ -77,13 +77,13 @@ button { font: var(--font); }
   touch-action: none;
   cursor: grab;
   background-color: var(--cork);
-  /* --cork-tex: a painted cork tile (cork.ts) that moves and scales with the board (applyView). */
+
   background-image: radial-gradient(ellipse at 50% 40%, transparent 55%, var(--vignette) 100%);
 }
 /* The cork texture (--cork-tex, a painted tile from cork.ts) lives on the board itself, so it moves
    and zooms with it on the graphics chip: panning doesn't paint the whole screen again. It reaches
    65536 px each way from the board's origin (whole tiles, so the pattern lines up with it). */
-#cork { position: absolute; left: -65536px; top: -65536px; width: 131072px; height: 131072px; z-index: -1; pointer-events: none; background-color: var(--cork); background-image: var(--cork-tex, none); background-size: 512px 512px; }
+#world > .cork { position: absolute; left: -65536px; top: -65536px; transform-origin: 65536px 65536px; will-change: transform; width: 131072px; height: 131072px; z-index: -1; pointer-events: none; background-color: var(--cork); background-image: var(--cork-tex, none); background-size: calc(512px * var(--raster, 1)) calc(512px * var(--raster, 1)); background-position: 65536px 65536px; }
 /* Light falling across the wall from the top left. */
 #plane::before {
   content: "";
@@ -92,6 +92,9 @@ button { font: var(--font); }
   pointer-events: none;
   background: linear-gradient(135deg, rgba(255, 240, 215, 0.10), transparent 45%, rgba(0, 0, 0, 0.10));
 }
+/* 7.css blurs what's behind a window. On the board that would put each open folder, and everything over
+   it, into graphics layers of their own: blurry after zooming, and too much for a phone's memory. */
+#pins .window.glass::after { backdrop-filter: none; -webkit-backdrop-filter: none; }
 /* Windows 7 glass frame around the pinwall. */
 #plane::after {
   content: "";
@@ -103,6 +106,8 @@ button { font: var(--font); }
 #plane:active { cursor: grabbing; }
 
 #world { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
+/* The zoom the board is drawn at (bake() in main.ts). */
+#baked { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 /* The board grid: fine lines over the cork, under the pins. Part of the board layer like the cork;
    its corner (-64000) is a multiple of every grid size, so lines sit on multiples of the size. */
 #grid { position: absolute; left: -64000px; top: -64000px; width: 128000px; height: 128000px; z-index: -1; pointer-events: none; --grid-line: rgba(60, 35, 10, 0.3); --gl: 1px;

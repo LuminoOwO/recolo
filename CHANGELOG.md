@@ -4,6 +4,16 @@ Versions: a release with bug fixes only raises the last number (0.2.0 → 0.2.1)
 bigger changes raise the middle one (0.2.x → 0.3.0). Each version's section here becomes the
 text of its GitHub release.
 
+## [0.7.2] - 2026-12-30
+
+### Fixed
+- **No more flickering while zooming, especially on Android.** Zooming out left strings, photos and
+  whole notes undrawn, and when the fingers lifted almost the entire board went blank for a moment
+  before it was drawn again. Now the picture stays complete the whole time and is swapped for the sharp
+  one without a gap.
+- **Pins in open folders no longer stay blurry after zooming in** (#16). Open folders blurred what's
+  behind them, which put everything on top of them into separate pictures that weren't redrawn.
+
 ## [0.7.1] - 2026-12-30
 
 ### Fixed
