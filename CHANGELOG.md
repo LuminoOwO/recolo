@@ -4,6 +4,21 @@ Versions: a release with bug fixes only raises the last number (0.2.0 → 0.2.1)
 bigger changes raise the middle one (0.2.x → 0.3.0). Each version's section here becomes the
 text of its GitHub release.
 
+## [0.19.0] - 2026-12-30
+
+### Added
+- **YouTube videos play in Recolo:** press ▶ on a YouTube link (or double-click it) and the video plays over the board,
+  from the time in the link. "Play here" and "Open in browser" are both in its menu. YouTube is only contacted by the
+  player once you press play. On Android the player has a window of its own, with fullscreen.
+- Settings → Board: "Play YouTube videos in Recolo instead of the browser".
+
+In the Linux app YouTube stops videos after about a minute, because it doesn't trust the app's built-in browser engine.
+So there they open in your browser as before, unless you switch the setting on; if a video is cut off, one click
+continues it in the browser where it stopped.
+
+### Fixed
+- The round ▶ on videos no longer turns into a square under the mouse.
+
 ## [0.18.1] - 2026-12-30
 
 ### Fixed

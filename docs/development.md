@@ -196,4 +196,8 @@ Android signing: without the secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTOR
   (Settings → Video, needs ffmpeg). WebM/VP9/AV1 play directly.
 - Links dragged from other programs into the Linux app go through a patched winit-gtk4 drop handler
   (`src-tauri/chromium/patches/winit-gtk4/`); only the address arrives, not the title.
-- Notes and cards can't be resized yet; link pins don't fetch titles or previews.
+- YouTube's player in the Linux app: YouTube doesn't trust CEF and ends videos after about a minute (the same
+  video goes on in ordinary Chromium, whatever page it's in). So links open in the browser there by default, and the
+  player offers to go on in the browser when it's cut off. On Android the player has a WebView of its own
+  (`packaging/android/Tube.kt`): frames in the app's page could call `window.RecoloAndroid`.
+- Notes and cards can't be resized yet.

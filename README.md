@@ -15,7 +15,7 @@ current look is Windows 7 with a cork pinwall, light and dark. Formerly called P
 | Pin | What it does |
 |---|---|
 | **Note** | Text on paper. Lines starting with `- [ ]` become checkboxes. |
-| **Link** | A web address; double-click opens it in your browser. |
+| **Link** | A web address; double-click opens it in your browser. YouTube videos play over the board. |
 | **Picture** | Copied into the board (paste, drop, or the Picture button). |
 | **File** | A file on disk (the board keeps its path); opens in its app. |
 | **Dir** | A folder on disk; opens in your file manager (Nemo on Mint). |

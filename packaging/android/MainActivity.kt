@@ -30,6 +30,22 @@ class MainActivity : TauriActivity() {
   }
 
   private var page: WebView? = null
+  var tube: Tube? = null
+
+  override fun onPause() {
+    tube?.pause()
+    super.onPause()
+  }
+
+  override fun onResume() {
+    super.onResume()
+    tube?.resume()
+  }
+
+  override fun onDestroy() {
+    tube?.dismiss()
+    super.onDestroy()
+  }
 
   override fun onWebViewCreate(webView: WebView) {
     page = webView
@@ -107,6 +123,14 @@ class MainActivity : TauriActivity() {
 class Page(private val activity: MainActivity) : Reminders.Page(activity) {
   /** The text size set in Android's settings (1.0: normal). */
   @JavascriptInterface fun textSize(): Float = activity.resources.configuration.fontScale
+
+  /** Plays a YouTube video over the board. */
+  @JavascriptInterface fun youtube(id: String, start: Int, title: String) {
+    if (!Regex("[A-Za-z0-9_-]{11}").matches(id)) return
+    activity.runOnUiThread {
+      if (activity.tube == null && !activity.isFinishing) activity.tube = Tube(activity, id, maxOf(0, start), title).apply { show() }
+    }
+  }
 
   /** Opens a file kept in a board in another app, which may read just this file. Returns what went wrong. */
   @JavascriptInterface fun openFile(board: String, asset: String): String {

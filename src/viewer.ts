@@ -3,6 +3,7 @@
 // board's pictures, Esc or a click on the backdrop closes it.
 
 import { esc, h } from "./ui";
+import { playerUrl, type Tube } from "./youtube";
 import { isAnimated, isGifSrc } from "./gif";
 
 export interface Picture {
@@ -67,6 +68,68 @@ export function openPlayer(item: Picture, onExternal: (id: string) => void) {
   el.querySelector("[data-ext]")!.addEventListener("click", () => onExternal(item.id));
   el.querySelector("[data-x]")!.addEventListener("click", close);
   // A click on the dark backdrop (not the video) closes.
+  el.querySelector(".v-stage")!.addEventListener("click", (e) => {
+    if (e.target === e.currentTarget) close();
+  });
+}
+
+/** YouTube's player. `goOn` opens the video in the browser at a second: asked for with the button, or
+ * offered when YouTube ends the video before its end. */
+export function openTube(t: Tube, title: string, goOn: (second: number) => void) {
+  closeViewer();
+  const el = h("div", { id: "viewer", class: "tube", role: "dialog", "aria-modal": "true", "aria-label": "YouTube video" });
+  el.innerHTML = `
+    <div class="v-stage"><iframe src="${esc(playerUrl(t))}" title="${esc(title)}" referrerpolicy="strict-origin-when-cross-origin"
+      allow="autoplay; fullscreen; encrypted-media; picture-in-picture"></iframe>
+      <div class="v-err" role="status" hidden><p>YouTube stopped the video here.</p><button data-go>Continue in the browser</button></div></div>
+    <div class="v-bar hud">
+      <span class="v-title">${esc(title)}</span>
+      <button data-go title="Open on youtube.com">Open in browser</button>
+      <button data-x title="Close (Esc)" aria-label="Close">✕</button>
+    </div>`;
+  const frame = el.querySelector("iframe")!;
+  let at = t.start, played = false;
+  // The player tells how far it is, once it's asked to.
+  const listen = () => frame.contentWindow?.postMessage(JSON.stringify({ event: "listening", id: 1, channel: "widget" }), "https://www.youtube-nocookie.com");
+  frame.addEventListener("load", listen);
+  const onMessage = (e: MessageEvent) => {
+    if (e.source !== frame.contentWindow || e.origin !== "https://www.youtube-nocookie.com") return;
+    let info: { playerState?: number; currentTime?: number } | undefined;
+    try {
+      info = JSON.parse(String(e.data))?.info;
+    } catch {}
+    if (!info || typeof info !== "object") return;
+    if (typeof info.currentTime === "number" && info.currentTime > 0) at = Math.floor(info.currentTime);
+    if (info.playerState === 1) played = true;
+    // Back to "not started" (-1) after playing: cut off.
+    if (typeof info.playerState === "number") el.querySelector<HTMLElement>(".v-err")!.hidden = !(played && info.playerState === -1);
+  };
+  addEventListener("message", onMessage);
+  document.body.append(el);
+  root = el;
+  const close = () => {
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    document.removeEventListener("keydown", onKey, true);
+    removeEventListener("message", onMessage);
+    el.remove();
+    root = null;
+    closeFn = null;
+  };
+  closeFn = close;
+  const onKey = (e: KeyboardEvent) => {
+    e.stopImmediatePropagation();
+    if (e.key !== "Escape") return;
+    e.preventDefault();
+    close();
+  };
+  document.addEventListener("keydown", onKey, true);
+  el.querySelectorAll("[data-go]").forEach((b) => b.addEventListener("click", () => {
+    close();
+    goOn(at);
+  }));
+  const x = el.querySelector<HTMLElement>("[data-x]")!;
+  x.addEventListener("click", close);
+  x.focus();
   el.querySelector(".v-stage")!.addEventListener("click", (e) => {
     if (e.target === e.currentTarget) close();
   });

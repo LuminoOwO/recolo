@@ -48,6 +48,8 @@ interface Android {
   // MainActivity.kt
   /** The text size set in Android's settings (1: normal). */
   textSize?(): number;
+  /** Plays a YouTube video in a window over the board. */
+  youtube?(id: string, start: number, title: string): void;
   /** Opens a file kept in a board in another app; says what's wrong if that can't be done. */
   openFile(board: string, asset: string): string;
 }
@@ -198,6 +200,11 @@ export const api = {
   videoConvert: (board: string, id: string) => call<void>("video_convert", { board, id }),
   videoCacheClear: () => call<number>("video_cache_clear"),
   videoCacheOpen: () => call<void>("video_cache_open"),
+  /** A YouTube video in the browser, from a certain second on. */
+  openVideo: async (id: string, start: number) => {
+    if (inTauri) return call<void>("open_video", { id, start });
+    window.open(`https://www.youtube.com/watch?v=${id}&t=${start}s`, "_blank", "noopener");
+  },
   /** Frames of a GIF stored in a board's assets (-1: not a GIF). */
   gifFrames: (board: string, file: string) => call<number>("gif_frames", { board, file }),
   syncStatus: () => call<SyncStatus>("sync_status"),

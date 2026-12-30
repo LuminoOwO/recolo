@@ -1,9 +1,12 @@
 // Board look (Settings → Board): the grid (one switch: visible lines that dragged pins and folder edges
 // snap to; also the grid button in the bottom bar), pins snapping to each other (smart guides) and
-// whether new links load a preview, whether strings on top fade where they cross text.
+// whether new links load a preview, whether YouTube videos play in the app,
+// whether strings on top fade where they cross text.
 // Per device, like the theme. Saving tells the board ("pb-grid" event) to redraw.
 
-export type GridPrefs = { on: boolean; size: number; fade: boolean; pins: boolean; hold: boolean; previews: boolean };
+import { cutsOff } from "./youtube";
+
+export type GridPrefs = { on: boolean; size: number; fade: boolean; pins: boolean; hold: boolean; previews: boolean; tube: boolean };
 export const GRID_SIZES = [20, 40, 80];
 
 export function loadGrid(): GridPrefs {
@@ -12,9 +15,9 @@ export function loadGrid(): GridPrefs {
     // Up to 0.7 the lines and snapping to them were two switches (snapping decides now), and snapping
     // to pins was on unless switched off, so an old "on" was nobody's choice: it starts off.
     const old = typeof g.on !== "boolean";
-    return { on: old ? !!g.snap : g.on, size: GRID_SIZES.includes(g.size) ? g.size : 40, fade: g.fade !== false, pins: !old && !!g.pins, hold: g.hold !== false, previews: g.previews !== false };
+    return { on: old ? !!g.snap : g.on, size: GRID_SIZES.includes(g.size) ? g.size : 40, fade: g.fade !== false, pins: !old && !!g.pins, hold: g.hold !== false, previews: g.previews !== false, tube: g.tube ?? !cutsOff };
   } catch {
-    return { on: false, size: 40, fade: true, pins: false, hold: true, previews: true };
+    return { on: false, size: 40, fade: true, pins: false, hold: true, previews: true, tube: !cutsOff };
   }
 }
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Adds Recolo's own bits to the Android project `tauri android init` generates (it isn't kept in
-git): our MainActivity (takes things shared from other apps), reminders (Reminders.kt), and what
-both need in the manifest. Run after `tauri android init`; running it twice changes nothing."""
+git): our MainActivity (takes things shared from other apps), reminders (Reminders.kt), the
+YouTube player (Tube.kt), and what they need in the manifest. Run after `tauri android init`; running it twice changes nothing."""
 import pathlib
 import shutil
 import sys
@@ -16,7 +16,8 @@ if activity is None:
     sys.exit("MainActivity.kt not found")
 shutil.copy(root / "packaging/android/MainActivity.kt", activity)
 
-shutil.copy(root / "packaging/android/Reminders.kt", activity.parent)
+for f in ("Reminders.kt", "Tube.kt"):
+    shutil.copy(root / "packaging/android" / f, activity.parent)
 (main / "res/drawable").mkdir(parents=True, exist_ok=True)
 shutil.copy(root / "packaging/android/ic_reminder.xml", main / "res/drawable")
 

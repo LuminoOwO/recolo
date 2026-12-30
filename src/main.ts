@@ -11,7 +11,8 @@ import type { Arrow, Board, BoardSummary, Change, Edge, Found, Kind, NewPin, Pee
 import { boardRef, BOARD_URL, COLORS, FOLDED_H, FOLDED_W, FOLDER_H } from "./types";
 import { icons } from "./icons";
 import { applyCork } from "./cork";
-import { openPlayer, openViewer } from "./viewer";
+import { openPlayer, openViewer, openTube } from "./viewer";
+import { youtube } from "./youtube";
 import { askReminder, reload as reloadReminders, startReminders } from "./reminders";
 import { badge, due, next, rhythm, switched, when } from "./remind";
 import { closeDialog, closeMenu, confirmBox, dialog, esc, h, menu, toast } from "./ui";
@@ -173,7 +174,7 @@ addEventListener("pb-grid", () => {
   $("b-grid").setAttribute("aria-pressed", String(grid.on));
   gridLines();
   applyView();
-  if (S.board) drawStrings();
+  if (S.board) render(); // (link cards have a play button or not)
 });
 const gridEl = document.getElementById("grid")!;
 // The grid lives in the board layer (over the cork, under everything else), so panning never
@@ -443,7 +444,8 @@ function inner(p: Pin): string {
       return `${pushpin}${claude}<div class="paper">${p.title ? `<div class="ttl">${esc(p.title)}</div>` : ""}<div class="body">${noteBody(p)}</div></div>`;
     case "link":
       if (boardRef(p)) return pushpin + claude + boardCard(boardRef(p)!);
-      return `${pushpin}${claude}<div class="card link">${p.asset ? `<div class="shot"><img src="${esc(assetUrlNow(b.id, p.asset))}" alt="" draggable="false" loading="lazy"/></div>` : ""}<div class="strip"><span class="ico">${icons.globe}</span><span>${esc(domain(p.url))}</span>${loadingLinks.has(p.id) ? `<span class="loading" role="status">loading preview…</span>` : ""}</div>
+      const tube = grid.tube && youtube(p.url);
+      return `${pushpin}${claude}<div class="card link">${p.asset ? `<div class="shot"><img src="${esc(assetUrlNow(b.id, p.asset))}" alt="" draggable="false" loading="lazy"/>${tube ? `<button class="play" data-tube title="Play" aria-label="Play">▶</button>` : ""}</div>` : ""}<div class="strip"><span class="ico">${icons.globe}</span><span>${esc(domain(p.url))}</span>${loadingLinks.has(p.id) ? `<span class="loading" role="status">loading preview…</span>` : ""}${tube ? `<button class="play-small" data-tube title="Play" aria-label="Play">▶ Play</button>` : ""}</div>
         <div class="ttl">${esc(p.title || domain(p.url))}</div>${p.text ? `<div class="desc">${esc(p.text)}</div>` : ""}<div class="sub" title="${esc(p.url)}">${esc(p.url)}</div></div>`;
     case "image": {
       const src = p.asset ? assetUrlNow(b.id, p.asset) : p.url ?? "";
@@ -603,7 +605,7 @@ function folderContents(id: string): [ContentKind, number][] {
 }
 
 const rendered = new Map<string, string>(); // pin id → render key
-const renderKey = (p: Pin) => JSON.stringify([p.on, p.updated, p.title, p.text, p.url, p.path, p.asset, p.color, p.folded, p.w, p.h, p.by, p.kind === "folder" ? JSON.stringify(folderContents(p.id)) : loadingLinks.has(p.id), boardRef(p) ? [peeks.get(boardRef(p)!), boardName(boardRef(p)!)] : 0, p.remind ? [p.remind, badge(p), p.remind.clock && alarmCard(p)] : 0]);
+const renderKey = (p: Pin) => JSON.stringify([p.on, p.updated, p.title, p.text, p.url, p.path, p.asset, p.color, p.folded, p.w, p.h, p.by, p.kind === "link" && grid.tube, p.kind === "folder" ? JSON.stringify(folderContents(p.id)) : loadingLinks.has(p.id), boardRef(p) ? [peeks.get(boardRef(p)!), boardName(boardRef(p)!)] : 0, p.remind ? [p.remind, badge(p), p.remind.clock && alarmCard(p)] : 0]);
 const marks = (p: Pin) => `${S.selected.has(p.id) ? " selected" : ""}${S.connectFrom === p.id || sticking?.includes(p.id) ? " connect-from" : ""}`;
 
 /** Draws a card's subpins in it, below its content. */
@@ -1736,7 +1738,16 @@ function openPin(id: string) {
   if (p.kind === "image") return viewPicture(id);
   if (isVideo(p)) return playVideo(id);
   if (boardRef(p)) return enterBoard(boardRef(p)!);
+  if (grid.tube && youtube(p.url)) return playTube(id);
   openExternal(id);
+}
+
+/** A YouTube link's video, played over the board. */
+function playTube(id: string) {
+  const p = byId(id), t = youtube(p?.url);
+  if (!p || !t) return;
+  if (android?.youtube) return android.youtube(t.id, t.start, label(p));
+  openTube(t, label(p), (second) => api.openVideo(t.id, second).catch((e) => toast(String(e), "error")));
 }
 
 /** Opens the pin with the system's program (browser, file manager, picture viewer…). */
@@ -1801,7 +1812,7 @@ function pinMenu(id: string, x: number, y: number) {
   const swatches = `<span class="mi-icon"></span><span class="swatches">${COLORS.map((c) => `<button class="sw c-${c}" data-c="${c}" title="${c}" aria-label="${c}"></button>`).join("")}</span>`;
   const items = [
     p.kind === "note" && !p.remind?.clock ? { label: "Edit text", icon: icons.note, hint: keyHint("open"), run: () => editNote(id) } : null,
-    ...(boardRef(p) ? boardItems(boardRef(p)!) : p.kind === "link" ? [{ label: "Open link", icon: icons.link, run: () => openPin(id) }, ...linkItems(id)] : []),
+    ...(boardRef(p) ? boardItems(boardRef(p)!) : p.kind === "link" ? [...(youtube(p.url) ? [{ label: "Play here", icon: icons.video, run: () => playTube(id) }] : []), { label: youtube(p.url) ? "Open in browser" : "Open link", icon: icons.link, run: () => openExternal(id) }, ...linkItems(id)] : []),
     p.kind === "image" ? { label: "View", icon: icons.image, hint: keyHint("open"), run: () => viewPicture(id) } : null,
     p.kind === "file" || p.kind === "dir" || p.kind === "image"
       ? { label: platform === "android" && p.asset ? "Open in another app" : p.kind === "image" ? "Open in default app" : "Open", icon: p.kind === "dir" ? icons.dir : icons.file, run: () => openExternal(id) }
@@ -3029,6 +3040,7 @@ pinsEl.addEventListener("click", (e) => {
   if (t.closest("[data-fold]")) run(() => api.fold(S.board!.id, id, true));
   if (t.closest("[data-remind]")) remindPin(id);
   if (t.closest("[data-ext]")) openExternal(id);
+  if (t.closest("[data-tube]")) playTube(id);
   if (t.closest("[data-save]")) saveCopy(id);
   if (t.closest("[data-convert]")) convertVideo(id, !!t.closest("[data-convert-play]"));
   if (t.closest("[data-settings]")) showSettings("Videos");

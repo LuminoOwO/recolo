@@ -919,6 +919,15 @@ fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+/// Opens a YouTube video in the browser, from a certain second on.
+#[tauri::command]
+fn open_video(handle: tauri::AppHandle, id: String, start: u32) -> Res<()> {
+    if id.len() != 11 || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
+        return Err("Not a YouTube video".into());
+    }
+    handle.opener().open_url(format!("https://www.youtube.com/watch?v={id}&t={start}s"), None::<&str>).map_err(|x| x.to_string())
+}
+
 /// The Chromium (CEF) runtime for the Linux build.
 #[cfg(feature = "chromium")]
 fn chromium_runtime() -> tauri_runtime_cef::Cef {
@@ -1070,6 +1079,7 @@ pub fn run() {
             import_board,
             search,
             take_shared,
+            open_video,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Recolo");

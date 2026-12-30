@@ -260,6 +260,9 @@ html[data-strings="hidden"] #strings, html[data-strings="hidden"] #strings-live.
 .card.link .sub { padding: 0 10px 9px; color: #2266b3; }
 .card.link .shot { aspect-ratio: 16 / 9; background: #fff; border-bottom: 1px solid var(--card-bd); }
 .card.link .shot.missing { display: none; }
+.card.link .shot { position: relative; }
+.card.link .strip .play-small { margin-left: auto; min-width: 0; min-height: 0; padding: 1px 8px; font-size: 11px; }
+.card.link .shot:not(.missing) + .strip .play-small { display: none; }
 .card.link .shot img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .card.link .shot img.whole { object-fit: contain; }
 .card.link .shot:not(.missing) + .strip { padding-top: 5px; }
@@ -516,7 +519,10 @@ html[data-strings="hidden"] #strings, html[data-strings="hidden"] #strings-live.
 .card.video { padding: 0 0 8px; overflow: hidden; }
 .card.video .vid { position: relative; background: #000; aspect-ratio: 16 / 9; }
 .card.video video { display: block; width: 100%; height: 100%; object-fit: contain; }
-.card.video .play { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); min-width: 0; width: 46px; height: 46px; border-radius: 50%; padding: 0 0 0 4px; font-size: 18px; color: #fff; background: radial-gradient(circle at 35% 30%, rgba(255, 255, 255, 0.5), rgba(30, 90, 160, 0.85) 60%); border: 1px solid rgba(0, 0, 0, 0.5); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5); }
+.card.video .play, .card.link .play { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); min-width: 0; width: 46px; height: 46px; border-radius: 50%; padding: 0 0 0 4px; font-size: 18px; color: #fff; background: radial-gradient(circle at 35% 30%, rgba(255, 255, 255, 0.5), rgba(30, 90, 160, 0.85) 60%); border: 1px solid rgba(0, 0, 0, 0.5); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5); }
+/* (7.css gives buttons under the mouse its own square look.) */
+.card .vid .play:is(:hover, :focus, :active), .card .shot .play:is(:hover, :focus, :active) { border-radius: 50%; border: 1px solid rgba(0, 0, 0, 0.5); color: #fff; background: radial-gradient(circle at 35% 30%, rgba(255, 255, 255, 0.65), rgba(40, 115, 200, 0.95) 60%); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5), 0 0 10px rgba(140, 200, 255, 0.8); }
+.card .vid .play:is(:hover, :focus, :active)::before, .card .shot .play:is(:hover, :focus, :active)::before { border-radius: 50%; opacity: 0; }
 .card.video .v-err { display: none; position: absolute; inset: 0; padding: 8px 10px; font-size: 11px; color: #fff; background: rgba(0, 0, 0, 0.78); flex-direction: column; gap: 6px; align-items: center; justify-content: center; text-align: center; }
 .card.video .v-btns { display: flex; flex-wrap: wrap; gap: 4px; justify-content: center; }
 .card.video .v-btns button { min-width: 0; padding: 0 8px; font-size: 11px; }
@@ -531,6 +537,10 @@ html[data-strings="hidden"] #strings, html[data-strings="hidden"] #strings-live.
 .card.video .ttl, .card.video .sub { padding: 0 10px; }
 .card.video .ttl { margin-top: 6px; }
 #viewer.player video { width: 100%; height: 100%; object-fit: contain; }
+#viewer.tube iframe { width: min(100%, calc((100vh - 86px) * 16 / 9)); aspect-ratio: 16 / 9; max-height: 100%; border: 0; background: #000; box-shadow: 0 8px 40px rgba(0, 0, 0, 0.6); }
+#viewer.tube .v-stage { position: relative; }
+#viewer.tube .v-err { position: absolute; padding: 16px 22px; border-radius: 8px; text-align: center; background: rgba(8, 10, 14, 0.9); }
+#viewer.tube .v-err p { margin: 0 0 10px; }
 #viewer .v-err { color: #fff; font-size: 14px; }
 
 /* Settings window */

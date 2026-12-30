@@ -1,6 +1,7 @@
 // The Settings window (per computer): syncing with your server, the board folder, and converting
 // videos the app can't play with ffmpeg (plus the cache of those conversions).
 
+import { cutsOff } from "./youtube";
 import { android, api, onServer, onSyncStatus, serverDevice, serverLogout, type CacheInfo, type Settings, type SyncStatus } from "./api";
 import { esc, h, toast } from "./ui";
 import { GRID_SIZES, loadGrid, saveGrid } from "./grid";
@@ -123,11 +124,12 @@ function syncSection(box: HTMLElement, first: SyncStatus): () => void {
 function gridFieldset(): string {
   const g = loadGrid();
   const names: Record<number, string> = { 20: "Small (20)", 40: "Medium (40)", 80: "Large (80)" };
-  return `<fieldset data-tab="Board" data-find="guides raster lines snapping align link preview thumbnail">
+  return `<fieldset data-tab="Board" data-find="guides raster lines snapping align link preview thumbnail video player embed">
         <legend>Board</legend>
         <div class="field-row"><input type="checkbox" id="s-hold" ${g.hold ? "checked" : ""}/><label for="s-hold">Hold the mouse on the cork, then drag, to select (touch screens always can)</label></div>
         <div class="field-row"><input type="checkbox" id="s-fade" ${g.fade ? "checked" : ""}/><label for="s-fade">Fade strings where they cross text</label></div>
         <div class="field-row"><input type="checkbox" id="s-previews" ${g.previews ? "checked" : ""}/><label for="s-previews">New links load their title and picture from the page</label></div>
+        <div class="field-row"><input type="checkbox" id="s-tube" ${g.tube ? "checked" : ""}/><label for="s-tube">Play YouTube videos in Recolo instead of the browser${cutsOff ? " (in the Linux app YouTube often stops them after a minute)" : ""}</label></div>
         <div class="field-row"><input type="checkbox" id="s-pin-snap" ${g.pins ? "checked" : ""}/><label for="s-pin-snap">Snap pins to each other (blue guide lines; hold Alt to place freely)</label></div>
         <div class="field-row"><input type="checkbox" id="s-grid" ${g.on ? "checked" : ""}/><label for="s-grid">Grid: show the lines and snap pins and folder edges to them (hold Alt to place freely)</label></div>
         <div class="field-row"><label for="s-grid-size">Spacing</label>
@@ -142,8 +144,9 @@ function bindGrid(win: HTMLElement) {
     pins: win.querySelector<HTMLInputElement>("#s-pin-snap")!.checked,
     hold: win.querySelector<HTMLInputElement>("#s-hold")!.checked,
     previews: win.querySelector<HTMLInputElement>("#s-previews")!.checked,
+    tube: win.querySelector<HTMLInputElement>("#s-tube")!.checked,
   });
-  win.querySelectorAll("#s-hold, #s-fade, #s-previews, #s-pin-snap, #s-grid, #s-grid-size").forEach((el) => el.addEventListener("change", () => saveGrid(read())));
+  win.querySelectorAll("#s-hold, #s-fade, #s-previews, #s-tube, #s-pin-snap, #s-grid, #s-grid-size").forEach((el) => el.addEventListener("change", () => saveGrid(read())));
 }
 
 let lastTab = "Board";
