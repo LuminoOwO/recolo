@@ -419,7 +419,7 @@ html[data-strings="hidden"] #strings, html[data-strings="hidden"] #strings-live.
 }
 @media (max-width: 560px) {
   :root { --hb: 40px; }
-  .hud-tl { top: calc(8px + env(safe-area-inset-top, 0px)); left: 8px; right: 8px; }
+  .hud-tl { top: calc(8px + env(safe-area-inset-top, 0px)); left: 8px; right: 8px; translate: 0 var(--vv-top, 0px); }
   .hud-tr { top: auto; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); left: 8px; right: auto; flex-wrap: wrap; max-width: calc(100vw - 24px - var(--br-w, 96px)); }
   .hud-br { bottom: calc(8px + env(safe-area-inset-bottom, 0px)); right: 8px; height: var(--tr-h, auto); align-items: stretch; }
   .hud-br .seg { display: flex; }

@@ -4,6 +4,16 @@ Versions: a release with bug fixes only raises the last number (0.2.0 → 0.2.1)
 bigger changes raise the middle one (0.2.x → 0.3.0). Each version's section here becomes the
 text of its GitHub release.
 
+## [0.6.6] - 2026-12-30
+
+### Fixed
+- **The window frame no longer slides into the picture while you type.** Typing a long line in a
+  note that reached past the edge of the screen pushed the whole view sideways, and a blue line (the
+  frame's edge) stayed across the board. Now the board itself moves along, so you still see what you
+  type and the frame stays where it belongs.
+- **The top bar stays visible while the keyboard is open on Android** instead of sliding under the
+  status bar.
+
 ## [0.6.5] - 2026-12-17
 
 ### Fixed

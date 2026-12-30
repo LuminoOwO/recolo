@@ -161,6 +161,26 @@ function applyView() {
     }, 300);
   }
 }
+// While someone types in a note that reaches past the edge of the screen, the browser scrolls #plane
+// to keep the text cursor in sight (overflow: hidden doesn't stop that). That would drag the window
+// frame along and leave it there, so the scroll becomes a pan of the board: same picture, frame in
+// place. Scroll events come before the next paint, so nothing jumps.
+plane.addEventListener("scroll", () => {
+  const { scrollLeft: dx, scrollTop: dy } = plane;
+  if (!dx && !dy) return;
+  S.view.x -= dx;
+  S.view.y -= dy;
+  plane.scrollTo({ left: 0, top: 0, behavior: "instant" });
+  applyView();
+});
+// With the on-screen keyboard open, Android moves the visible part of the page up to the text cursor,
+// and the top bar would slide away under the status bar. Keep it at the top of what's visible.
+if (window.visualViewport) {
+  const vv = window.visualViewport;
+  const follow = () => document.documentElement.style.setProperty("--vv-top", `${vv.scale === 1 ? Math.round(vv.offsetTop) : 0}px`);
+  vv.addEventListener("scroll", follow);
+  vv.addEventListener("resize", follow);
+}
 let viewSave = 0;
 let viewRaf = 0;
 /** applyView at the next frame (at most once per frame), for panning and pinching. */
