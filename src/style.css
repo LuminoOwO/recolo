@@ -286,6 +286,7 @@ html[data-strings="hidden"] #strings, html[data-strings="hidden"] #strings-live.
 .hud-tools { bottom: calc(var(--tr-h, 50px) + 16px + env(safe-area-inset-bottom, 0px)); right: 8px; }
 .hud-tools:empty { display: none; }
 @media not all and (pointer: coarse) { .hud .touch-only { display: none; } }
+:root[data-theme="dark"] .hud button:disabled { border-color: #14191f; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07); }
 .hud button:disabled svg { opacity: 0.35; filter: grayscale(1); }
 .hud-br button { min-width: 28px; justify-content: center; padding: 0 6px; }
 /* The trash can, bottom left on the cork, like a desktop icon: a see-through bin with the last
@@ -433,6 +434,7 @@ html[data-strings="hidden"] #strings, html[data-strings="hidden"] #strings-live.
   .hud-tr { top: auto; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); left: 8px; right: auto; flex-wrap: wrap; max-width: calc(100vw - 24px - var(--br-w, 96px)); }
   .hud-br { bottom: calc(8px + env(safe-area-inset-bottom, 0px)); right: 8px; height: var(--tr-h, auto); align-items: stretch; }
   .hud-br .seg { display: flex; }
+  #s-find { flex: 1 1 100%; max-width: none; }
   #toast { bottom: calc(var(--tr-h, 50px) * 2 + 32px + env(safe-area-inset-bottom, 0px)); }
   /* Every toolbar button is the same square, big enough to tap: 40 px, 34 px on narrow phones so the
      bottom row still fits in one line. */
@@ -486,7 +488,22 @@ html[data-strings="hidden"] #strings, html[data-strings="hidden"] #strings-live.
 #settings code { font-size: 11px; }
 /* Tall: centred and never taller than the window, the body scrolls. */
 .window.pb-dialog#settings[role="dialog"] { top: 50%; max-height: calc(100vh - 16px); display: flex; flex-direction: column; overflow: hidden; }
-#settings .window-body { overflow: auto; min-height: 0; }
+/* Tabs and the search stay in place; the open tab scrolls. One height for all tabs, so the window
+   doesn't jump when switching. */
+#settings { height: min(600px, calc(100vh - 16px)); }
+#settings .window-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+#settings .set-top { display: flex; flex-wrap: wrap-reverse; align-items: flex-end; justify-content: space-between; gap: 8px; }
+#settings .set-top menu { flex: none; }
+#settings .set-top menu button { padding: 4px 12px; }
+:root[data-theme="dark"] #settings { --w7-tab-bg: #2f3843; }
+:root[data-theme="dark"] #settings [role="tab"] { color: #dfe7ef; }
+:root[data-theme="dark"] #settings [role="tab"]:focus-visible { outline-color: #dfe7ef; }
+#s-find { flex: 0 1 200px; margin: 0 0 6px; }
+#s-panel { flex: 1; min-height: 0; overflow: auto; padding: 10px; margin-bottom: 8px; }
+#s-panel fieldset[hidden] { display: none; }
+#settings .set-hit { background: rgba(255, 214, 64, 0.35); box-shadow: 0 0 0 3px rgba(255, 214, 64, 0.35); border-radius: 2px; }
+#settings .set-none { opacity: 0.7; text-align: center; margin: 24px 0; }
+#settings .dlg-buttons { flex: none; }
 #settings .set-ff { margin: 4px 0 8px 22px; font-size: 11px; }
 #settings .set-ff.ok { color: #2a7a2a; }
 #settings .set-ff.missing { color: #b3261e; }
@@ -496,6 +513,10 @@ html[data-strings="hidden"] #strings, html[data-strings="hidden"] #strings-live.
 #settings .set-sub.off { opacity: 0.5; pointer-events: none; }
 #settings .field-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 #settings .field-row > label { min-width: 120px; }
+/* A long label wraps beside its checkbox (which keeps its size) instead of squeezing it. */
+input[type="checkbox"] + label { align-items: flex-start; }
+input[type="checkbox"] + label::before { flex: none; margin-top: 2px; }
+input[type="checkbox"]:checked + label::after { top: 1px; }
 #settings .field-row input[type="number"] { width: 80px; }
 #settings .field-row-stacked input, #settings .field-row-stacked select { width: 100%; }
 #settings .set-cache { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 11px; }

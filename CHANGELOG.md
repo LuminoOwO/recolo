@@ -4,6 +4,17 @@ Versions: a release with bug fixes only raises the last number (0.2.0 → 0.2.1)
 bigger changes raise the middle one (0.2.x → 0.3.0). Each version's section here becomes the
 text of its GitHub release.
 
+## [0.10.0] - 2026-12-30
+
+### Added
+- **Settings have tabs and a search.** Board, Sync, Storage and Videos each have their own page. Typing in
+  the search box shows every matching setting from all of them and marks the lines that match (Ctrl+F jumps
+  to it). The window opens on the tab you used last.
+
+### Fixed
+- Checkboxes with a long text no longer get squashed on phones.
+- Greyed-out toolbar buttons no longer stand out with a bright border in dark mode.
+
 ## [0.9.0] - 2026-12-30
 
 ### Added

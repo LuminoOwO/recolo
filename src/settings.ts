@@ -122,7 +122,7 @@ function syncSection(box: HTMLElement, first: SyncStatus): () => void {
 function gridFieldset(): string {
   const g = loadGrid();
   const names: Record<number, string> = { 20: "Small (20)", 40: "Medium (40)", 80: "Large (80)" };
-  return `<fieldset>
+  return `<fieldset data-tab="Board" data-find="guides raster lines snapping align">
         <legend>Board</legend>
         <div class="field-row"><input type="checkbox" id="s-hold" ${g.hold ? "checked" : ""}/><label for="s-hold">Hold the mouse on the cork, then drag, to select (touch screens always can)</label></div>
         <div class="field-row"><input type="checkbox" id="s-fade" ${g.fade ? "checked" : ""}/><label for="s-fade">Fade strings where they cross text</label></div>
@@ -143,6 +143,77 @@ function bindGrid(win: HTMLElement) {
   win.querySelectorAll("#s-hold, #s-fade, #s-pin-snap, #s-grid, #s-grid-size").forEach((el) => el.addEventListener("change", () => saveGrid(read())));
 }
 
+let lastTab = "Board";
+/** Turns the window's sections (fieldsets with data-tab) into tabs with a search box over them. While
+ * something is typed, every section with a match shows, whichever tab it's on, and the lines that
+ * match are marked. */
+function addTabs(win: HTMLElement, first = lastTab) {
+  const body = win.querySelector<HTMLElement>(".window-body")!;
+  const sets = [...body.querySelectorAll<HTMLElement>("fieldset[data-tab]")];
+  const names = [...new Set(sets.map((f) => f.dataset.tab!))];
+  const top = h("div", { class: "set-top" });
+  top.innerHTML = `<menu role="tablist" aria-label="Settings">${names.map((n) => `<button role="tab" id="s-tab-${n.toLowerCase()}" aria-controls="s-panel">${n}</button>`).join("")}</menu>
+    <input id="s-find" type="search" placeholder="Search settings" aria-label="Search settings" autocomplete="off"/>`;
+  const panel = h("div", { id: "s-panel", role: "tabpanel" });
+  const none = h("p", { class: "set-none", hidden: "" });
+  none.textContent = "No setting found.";
+  sets[0].before(top, panel);
+  panel.append(...sets, none);
+  const find = top.querySelector<HTMLInputElement>("#s-find")!;
+  const tabs = [...top.querySelectorAll<HTMLButtonElement>("[role=tab]")];
+  const show = (name: string) => {
+    lastTab = name;
+    find.value = "";
+    draw();
+    panel.scrollTop = 0;
+  };
+  const draw = () => {
+    const words = find.value.toLowerCase().split(/\s+/).filter(Boolean);
+    const hit = (t: string) => words.every((w) => t.toLowerCase().includes(w));
+    panel.querySelectorAll(".set-hit").forEach((e) => e.classList.remove("set-hit"));
+    let found = 0;
+    for (const f of sets) {
+      const on = words.length ? hit(`${f.dataset.tab} ${f.dataset.find} ${f.textContent}`) : f.dataset.tab === lastTab;
+      f.hidden = !on;
+      if (!on) continue;
+      found++;
+      if (words.length) f.querySelectorAll<HTMLElement>(".field-row, .field-row-stacked").forEach((row) => row.classList.toggle("set-hit", hit(row.textContent ?? "")));
+    }
+    none.hidden = found > 0;
+    tabs.forEach((t, i) => {
+      const on = !words.length && names[i] === lastTab;
+      t.setAttribute("aria-selected", String(on));
+      t.tabIndex = on || (words.length && !i) ? 0 : -1;
+    });
+  };
+  tabs.forEach((t, i) => {
+    t.addEventListener("click", () => show(names[i]));
+    t.addEventListener("keydown", (e) => {
+      const to = e.key === "ArrowRight" ? i + 1 : e.key === "ArrowLeft" ? i - 1 : e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1 : null;
+      if (to === null) return;
+      e.preventDefault();
+      const n = (to + tabs.length) % tabs.length;
+      show(names[n]);
+      tabs[n].focus();
+    });
+  });
+  find.addEventListener("input", draw);
+  win.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
+      e.preventDefault();
+      find.focus();
+      find.select();
+    } else if (e.target === find && find.value && (e.key === "Escape" || e.key === "Enter")) {
+      // Esc empties the search first; Enter keeps the window open (it would save and close).
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (e.key === "Escape") (find.value = ""), draw();
+    }
+  });
+  if (!names.includes(first)) first = names.includes(lastTab) ? lastTab : names[0];
+  show(first);
+}
+
 /** As the web page of recolo-server: who is logged in, and logging out. */
 function serverSettings() {
   const shade = h("div", { class: "shade" });
@@ -151,7 +222,8 @@ function serverSettings() {
     <div class="title-bar"><div class="title-bar-text">Settings</div>
       <div class="title-bar-controls"><button aria-label="Close" data-x></button></div></div>
     <div class="window-body has-space">
-      <fieldset>
+      ${gridFieldset()}
+      <fieldset data-tab="Server" data-find="account apps download android token">
         <legend>Recolo on your server</legend>
         <p>This browser is logged in${serverDevice ? ` with the token <b>${esc(serverDevice)}</b>` : ""}. Your boards are kept on the
           server and sync with your devices.</p>
@@ -159,13 +231,12 @@ function serverSettings() {
           Get the apps for your computers and phone: <a href="/downloads/" target="_blank" rel="noopener">${esc(location.origin)}/downloads/</a></p>
         <div class="set-cache"><span></span><button id="s-logout">Log out</button></div>
       </fieldset>
-      <fieldset>
+      <fieldset data-tab="Server" data-find="ai mcp connector">
         <legend>Connect claude.ai</legend>
         <p class="set-hint">Open <a href="https://claude.ai/customize/connectors" target="_blank" rel="noopener">claude.ai/customize/connectors</a> → + Add → Add custom connector, with this address (sign-in: OAuth, automatic registration). Then approve it
           with a device token. Claude sees only the boards you share with AI (Boards panel → AI).</p>
         <p class="set-cur"><code id="s-mcp-url">${esc(location.origin)}/mcp</code></p>
       </fieldset>
-      ${gridFieldset()}
       <section class="dlg-buttons"><button class="default" data-x>Close</button></section>
     </div>`;
   const close = () => {
@@ -174,6 +245,7 @@ function serverSettings() {
   };
   win.querySelectorAll("[data-x]").forEach((b) => b.addEventListener("click", close));
   bindGrid(win);
+  addTabs(win);
   win.querySelector("#s-logout")!.addEventListener("click", async () => {
     await serverLogout();
     location.reload();
@@ -184,9 +256,11 @@ function serverSettings() {
   });
   shade.addEventListener("pointerdown", close);
   document.body.append(shade, win);
+  win.querySelector<HTMLElement>("[role=tab][aria-selected=true]")!.focus();
 }
 
-export async function openSettings(onSaved: (s: Settings) => void) {
+/** `tab`: which one to open on (else the one used last). */
+export async function openSettings(onSaved: (s: Settings) => void, tab?: string) {
   document.getElementById("settings")?.remove();
   if (onServer) return serverSettings();
   let s: Settings, info: CacheInfo, loc: Awaited<ReturnType<typeof api.getLocation>>, syncSt: SyncStatus;
@@ -204,12 +278,12 @@ export async function openSettings(onSaved: (s: Settings) => void) {
     <div class="title-bar"><div class="title-bar-text">Settings</div>
       <div class="title-bar-controls"><button aria-label="Close" data-x></button></div></div>
     <div class="window-body has-space">
-      <fieldset>
+      ${gridFieldset()}
+      <fieldset data-tab="Sync" data-find="token address connect devices">
         <legend>Sync with your server</legend>
         <div id="s-sync"></div>
       </fieldset>
-      ${gridFieldset()}
-      <fieldset>
+      <fieldset data-tab="Storage" data-find="location path directory save">
         <legend>Board folder</legend>
         <p class="set-hint">Where your boards are saved: one <code>board.json</code> per board plus its pictures. The app,
           the <code>pin</code> command and the MCP server for AI assistants all use this folder.</p>
@@ -221,7 +295,7 @@ export async function openSettings(onSaved: (s: Settings) => void) {
             <div class="field-row"><input type="checkbox" id="s-loc-copy" checked/><label for="s-loc-copy">Copy my boards there (boards already there are kept)</label></div>
             <div class="set-cache"><span>Recolo restarts to switch folders.</span><button id="s-loc-set">Switch folder</button>${loc.chosen ? `<button id="s-loc-reset">Back to the default</button>` : ""}</div>`}
       </fieldset>
-      <fieldset>
+      <fieldset data-tab="Videos" data-find="codec mp4 webm convert transcode">
         <legend>Videos that can't play here</legend>
         <p class="set-hint">Many .mp4 files use codecs (H.264, AAC) the Linux app can't play. Recolo can convert
           them to WebM with <b>ffmpeg</b> and keep the copies in a cache.</p>
@@ -254,6 +328,7 @@ export async function openSettings(onSaved: (s: Settings) => void) {
   const $ = <T extends HTMLElement>(id: string) => win.querySelector<T>(`#${id}`)!;
   const unwatch = syncSection($("s-sync"), syncSt);
   bindGrid(win);
+  addTabs(win, tab);
   const usage = (i: CacheInfo) =>
     ($("s-usage").textContent = `${i.files} converted video${i.files === 1 ? "" : "s"}, ${size(i.bytes)} in ${i.cache_dir}`);
   usage(info);
@@ -328,5 +403,5 @@ export async function openSettings(onSaved: (s: Settings) => void) {
   });
   shade.addEventListener("pointerdown", close);
   document.body.append(shade, win);
-  $("s-tc").focus();
+  win.querySelector<HTMLElement>("[role=tab][aria-selected=true]")!.focus();
 }

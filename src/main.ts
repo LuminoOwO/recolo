@@ -1684,7 +1684,7 @@ function planeMenu(x: number, y: number) {
     undoItem("undo"),
     undoItem("redo"),
     { label: "Keyboard shortcuts", hint: "?", run: showKeys },
-    { label: "Settings…", icon: icons.gear, run: showSettings },
+    { label: "Settings…", icon: icons.gear, run: () => showSettings() },
   ].filter(Boolean) as any[]);
 }
 
@@ -2291,12 +2291,12 @@ const converting = new Map<string, number>();
 const vkey = (id: string) => `${S.board!.id}/${id}`;
 const vidOf = (id: string) => pinsEl.querySelector<HTMLElement>(`[data-id="${id}"] .vid`);
 
-function showSettings() {
+function showSettings(tab?: string) {
   openSettings((s) => {
     settings = s;
     // Re-check the videos that couldn't play, with the new settings.
     pinsEl.querySelectorAll<HTMLElement>(".vid.failed").forEach((v) => videoFailed((v.closest(".pin") as HTMLElement).dataset.id!));
-  });
+  }, tab);
 }
 
 /** The note on a video card that can't play (buttons: convert, convert+play, settings, open). */
@@ -2406,7 +2406,7 @@ pinsEl.addEventListener("click", (e) => {
   if (t.closest("[data-fold]")) run(() => api.fold(S.board!.id, id, true));
   if (t.closest("[data-ext]")) openExternal(id);
   if (t.closest("[data-convert]")) convertVideo(id, !!t.closest("[data-convert-play]"));
-  if (t.closest("[data-settings]")) showSettings();
+  if (t.closest("[data-settings]")) showSettings("Videos");
   const gifBtn = t.closest<HTMLButtonElement>("[data-gif]");
   if (gifBtn) {
     const img = gifBtn.parentElement!.querySelector("img")!;
