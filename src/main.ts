@@ -51,7 +51,7 @@ const byId = (id: string) => S.board?.pins.find((p) => p.id === id);
 const app = document.getElementById("app")!;
 app.innerHTML = `
 <div id="plane" tabindex="0" aria-label="Board">
-  <div id="world"><div id="cork" class="cork"></div><div class="cork" hidden></div><div id="baked"><div id="grid" hidden></div><svg id="hits" aria-hidden="true"></svg><svg id="strings" aria-hidden="true"></svg><svg id="strings-live" class="strings-live" aria-hidden="true"></svg><div id="pins"></div><svg id="tags" aria-hidden="true"></svg><svg id="guides" aria-hidden="true"></svg></div></div>
+  <div id="cork"></div><div id="world"><div id="ground"></div><div id="baked"><div id="grid" hidden></div><svg id="hits" aria-hidden="true"></svg><svg id="strings" aria-hidden="true"></svg><svg id="strings-live" class="strings-live" aria-hidden="true"></svg><div id="pins"></div><svg id="tags" aria-hidden="true"></svg><svg id="guides" aria-hidden="true"></svg></div></div>
   <div id="marquee" hidden></div>
 </div>
 <div class="hud hud-tl">
@@ -129,6 +129,13 @@ const centre = () => toWorld(innerWidth / 2, innerHeight / 2);
 // Once zooming stops (or gets far from it) the zoom is baked in and the board drawn again, sharp. The
 // layer itself stays the same, so the old drawing remains on screen until the new one is ready. (Making
 // Chromium redraw through will-change blanked the whole board for a frame on Android.)
+// That only holds if everything in #baked is drawn into #world's own layer. #ground (an area under all
+// the cards) and the hair's breadth of a shift in #baked's transform make Chromium do that; with a plain
+// scale() cards get layers of their own inside #baked. Those are never drawn smaller again (will-change),
+// so after zooming in and back out they filled a phone's graphics memory and cards went missing.
+// The cork is a layer beside #world, moved along with it but without will-change: it's quick to draw, so
+// Chromium may do that for every step of a zoom, and it never takes more memory than the screen needs.
+const cork = document.getElementById("cork")!;
 let rasterZoom = 1;
 let resharpen = 0;
 function bake() {
@@ -136,30 +143,8 @@ function bake() {
   if (rasterZoom === S.view.z) return;
   rasterZoom = S.view.z;
   gridLines();
-  baked.style.transform = `scale(${rasterZoom})`;
-  corkBake();
+  baked.style.transform = `translate(0.01px, 0) scale(${rasterZoom})`;
 }
-// The cork is baked the same way, but in layers of its own, two of them: the new one is drawn under
-// the old one, which goes only when that has had time to appear. Otherwise the texture would vanish
-// for a frame.
-const corks = [...world.querySelectorAll<HTMLElement>(".cork")].map((el) => ({ el, zoom: 1 }));
-let corkSwap = 0;
-function corkBake() {
-  const [front, back] = corks;
-  front.el.style.transform = `scale(${rasterZoom / front.zoom})`;
-  back.zoom = rasterZoom;
-  back.el.style.setProperty("--raster", String(rasterZoom));
-  back.el.style.transform = "";
-  back.el.style.zIndex = "-2";
-  front.el.style.zIndex = "-1";
-  back.el.hidden = false;
-  clearTimeout(corkSwap);
-  corkSwap = window.setTimeout(() => {
-    front.el.hidden = true;
-    corks.reverse();
-  }, 120);
-}
-
 /** Called with every change of the view, before #world gets its transform. */
 function bakeSoon(z: number) {
   clearTimeout(resharpen);
@@ -195,6 +180,7 @@ function applyView() {
   const { x, y, z } = S.view;
   bakeSoon(z);
   world.style.transform = `translate(${x}px, ${y}px) scale(${z / rasterZoom})`;
+  cork.style.transform = `translate3d(${x}px, ${y}px, 0.01px) scale(${z})`;
   // Grid lines are hidden when they'd be closer than 6 px.
   const noGrid = !grid.on || grid.size * z < 6;
   if (gridEl.hidden !== noGrid) gridEl.hidden = noGrid;

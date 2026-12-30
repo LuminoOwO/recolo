@@ -4,6 +4,13 @@ Versions: a release with bug fixes only raises the last number (0.2.0 → 0.2.1)
 bigger changes raise the middle one (0.2.x → 0.3.0). Each version's section here becomes the
 text of its GitHub release.
 
+## [0.23.1] - 2026-12-30
+
+### Fixed
+- **Cards, strings and buttons no longer disappear on Android** when a big board is zoomed out and moved around. After
+  zooming in and back out, every card kept the large drawing made for the closer view, until the phone's graphics
+  memory ran out. The board now needs less than a third of that memory, and stays complete while zooming quickly.
+
 ## [0.23.0] - 2026-12-30
 
 ### Added

@@ -207,4 +207,7 @@ Android signing: without the secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTOR
 - The 3D view (`src/scene.ts`) is made of copies and only for looking. It draws in a fixed order from the wall to the
   strings instead of using `preserve-3d`: Chromium's depth sorting mixed up pieces of the many tilted sheets. Above 150
   cards they lie flat, because every raised card, shadow and pushpin is a layer for the graphics chip.
+- Graphics memory is tight on phones: Android's log says "tile memory limits exceeded, some content may not draw" and
+  things go missing. All cards must share the one layer of `#world` (`#ground` and the tiny shift in `#baked`'s transform
+  see to that), and the cork must not have `will-change`: Chromium never draws such a layer smaller again.
 - Notes and cards can't be resized yet.
