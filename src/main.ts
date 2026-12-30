@@ -86,6 +86,7 @@ app.innerHTML = `
 <input id="file-image" type="file" accept="image/*" multiple hidden />
 <input id="file-any" type="file" multiple hidden />
 <input id="file-link" type="file" accept="image/*" hidden />
+<input id="file-board" type="file" hidden />
 `;
 
 const plane = document.getElementById("plane")!;
@@ -1750,6 +1751,15 @@ async function takeShared() {
     return;
   }
   if (!items.length || !S.board) return;
+  // Exported boards become boards, the rest is pinned.
+  const boardFiles = items.flatMap((it) => it.files.filter((f) => isBoardFile(f.name)));
+  if (boardFiles.length) {
+    items = items.map((it) => ({ ...it, files: it.files.filter((f) => !isBoardFile(f.name)) })).filter((it) => it.files.length || (it.text.trim() && !isBoardFile(it.text.trim())));
+    if (!items.length) {
+      for (const f of boardFiles) await importBoard(f.path);
+      return;
+    }
+  }
   const board = S.board.id;
   const c = centre();
   // A free spot near the middle, so shares (even ones that come one by one) don't pile up.
@@ -1785,6 +1795,7 @@ async function takeShared() {
     }
   });
   toast(items.length === 1 ? "Added what you shared" : `Added ${items.length} shared things`);
+  for (const f of boardFiles) await importBoard(f.path);
 }
 
 function planeMenu(x: number, y: number) {
@@ -2819,6 +2830,8 @@ const ACTIONS: Record<string, () => unknown> = {
   boards: () => toggleBoards(),
   next: () => nextBoard(1),
   prev: () => nextBoard(-1),
+  export: () => exportBoard(),
+  import: () => chooseBoardFile(),
   tray: () => ($("b-tray").hidden ? false : toggleTray()),
   theme: () => $("b-theme").click(),
   settings: () => showSettings(),
@@ -2905,7 +2918,8 @@ onFileDrop(
     const f = dropFolder(x, y, "");
     // Links dragged from a browser come through here too, as web addresses (our winit-gtk4 patch).
     const urls = paths.filter((p) => /^https?:\/\//i.test(p));
-    const files = paths.filter((p) => !urls.includes(p));
+    const boardFiles = paths.filter(isBoardFile);
+    const files = paths.filter((p) => !urls.includes(p) && !boardFiles.includes(p));
     grouped(async () => {
       for (const [i, url] of urls.entries()) {
         const image = /\.(png|jpe?g|gif|webp|avif|svg|bmp)(\?|#|$)/i.test(url);
@@ -2914,6 +2928,8 @@ onFileDrop(
         else await pinLink(spot);
       }
       if (files.length) await run(() => api.addPaths(S.board!.id, files, at.x - 120, at.y - 40, f?.id));
+    }).then(async () => {
+      for (const p of boardFiles) await importBoard(p);
     });
   },
   (on) => ($("drop-hint").hidden = !on),
@@ -2930,7 +2946,10 @@ plane.addEventListener("drop", (e) => {
   const parent = dropFolder(e.clientX, e.clientY, "")?.id;
   const files = [...dt.files];
   if (files.length || dt.types.includes("Files")) {
-    if (!inTauri) addImages(files, at);
+    if (inTauri) return;
+    addImages(files, at).then(async () => {
+      for (const f of files) if (isBoardFile(f.name)) await importBoard(f);
+    });
     return;
   }
   const d = droppedLink(dt);
@@ -2992,8 +3011,9 @@ function renderBoards() {
           <span class="bl-count">${b.pins}${b.inbox ? ` <b title="waiting from Claude">+${b.inbox}</b>` : ""}</span></li>`).join("")}
       </ul>
       <form class="bl-new"><input name="n" placeholder="New board name" aria-label="New board name"/><button>Make board</button></form>
-      <div class="bl-actions"><button data-a="rename">Rename</button><button data-a="default">Make default</button><button data-a="delete">Delete…</button></div>
+      <div class="bl-actions"><button data-a="rename">Rename</button><button data-a="default">Make default</button><button data-a="delete">Delete…</button><button data-a="export" data-key="export" data-title="Save this board with its pictures as one file%">Export…</button><button data-a="import" data-key="import" data-title="Make a new board from an exported file%">Import…</button></div>
     </div>`;
+  keyTitles();
   boardsWin.querySelector("[data-x]")!.addEventListener("click", () => toggleBoards(false));
   boardsWin.querySelectorAll<HTMLElement>("li[data-id]").forEach((li) =>
     li.addEventListener("click", (e) => {
@@ -3021,7 +3041,9 @@ function renderBoards() {
   boardsWin.querySelectorAll<HTMLButtonElement>("[data-a]").forEach((btn) =>
     btn.addEventListener("click", async () => {
       const b = S.board;
+      if (btn.dataset.a === "import") return chooseBoardFile();
       if (!b) return;
+      if (btn.dataset.a === "export") exportBoard();
       if (btn.dataset.a === "rename") renameBoard();
       if (btn.dataset.a === "default") {
         await api.setDefaultBoard(b.id).catch((e) => toast(String(e), "error"));
@@ -3040,6 +3062,50 @@ function renderBoards() {
       }
     }),
   );
+}
+
+/** Boards as single files (.recolo): saving one, and making a new board from one. */
+const isBoardFile = (name: string) => /\.recolo$/i.test(name);
+
+async function exportBoard() {
+  const b = S.board;
+  if (!b) return;
+  if (b.pins.some((p) => p.asset)) toast(`Saving "${b.name}"…`);
+  try {
+    const { path, missing } = await api.exportBoard(b.id);
+    if (!path) return $("toast")?.classList.remove("show");
+    if (missing) toast(`Saved to ${path}, without ${missing === 1 ? "a picture or file that isn't" : `${missing} pictures or files that aren't`} on this device yet`, "error");
+    else toast(`Saved to ${path}`);
+  } catch (err) {
+    toast(String(err), "error");
+  }
+}
+
+async function chooseBoardFile() {
+  if (platform !== "desktop") return ($("file-board") as HTMLInputElement).click();
+  try {
+    for (const p of await api.pickPaths("Import a board (.recolo)", false)) await importBoard(p);
+  } catch (err) {
+    toast(String(err), "error");
+  }
+}
+$("file-board").addEventListener("change", async (e) => {
+  const input = e.target as HTMLInputElement, files = [...(input.files ?? [])];
+  input.value = "";
+  for (const f of files) await importBoard(f);
+});
+
+async function importBoard(from: string | File) {
+  toast("Importing the board…");
+  try {
+    const b = await api.importBoard(from);
+    toggleBoards(false);
+    setBoard(b);
+    refreshBoards();
+    toast(`Made the board "${b.name}"`);
+  } catch (err) {
+    toast(String(err), "error");
+  }
 }
 
 async function renameBoard() {

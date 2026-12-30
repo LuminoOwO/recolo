@@ -111,6 +111,15 @@ export async function mock(cmd: string, a: Record<string, any>): Promise<unknown
       boards.push(b);
       return clone(b);
     }
+    case "import_board": {
+      let b: Board;
+      try { b = JSON.parse(a.json); } catch { throw "this isn't an exported board (not a zip file)"; }
+      const name = b.name, id = b.id;
+      for (let n = 2; boards.some((x) => x.name === b.name); n++) b.name = `${name} (${n})`;
+      for (let n = 2; boards.some((x) => x.id === b.id); n++) b.id = `${id}-${n}`;
+      boards.push({ ...b, rev: 1, ai_share: false, trash: [] });
+      return clone(board(b.id));
+    }
     case "rename_board": { const b = board(a.board); b.name = a.name; return save(b).board; }
     case "delete_board": boards = boards.filter((b) => b.id !== a.board); return null;
     case "set_default_board": return null;

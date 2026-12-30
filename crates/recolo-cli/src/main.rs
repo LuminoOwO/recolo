@@ -89,6 +89,16 @@ enum Cmd {
     Unfold { folder: String },
     /// Find pins on all boards (or the one given with -b)
     Search { words: Vec<String> },
+    /// Save a board with its pictures as one file (default: "<name>.recolo" here)
+    Export {
+        /// The file to write
+        file: Option<String>,
+        /// Replace the file if it exists
+        #[arg(long)]
+        force: bool,
+    },
+    /// Make a new board from an exported file
+    Import { file: String },
     /// Show where the boards are saved
     Path,
 }
@@ -486,6 +496,27 @@ fn run(cli: Cli) -> Result<(), String> {
                     println!("{:<20} {:<5} {:<6} {}", f.board_name, f.pin.id, f.pin.kind.name(), f.pin.label());
                 }
             }
+        }
+        Cmd::Export { file, force } => {
+            let id = board()?;
+            let name = s.load(&id).map_err(|e| e.to_string())?.name;
+            let to = match file {
+                Some(f) if Path::new(&f).is_dir() => Path::new(&f).join(recolo_core::bundle_name(&name)),
+                Some(f) => f.into(),
+                None => recolo_core::bundle_name(&name).into(),
+            };
+            if to.exists() && !force {
+                return Err(format!("{} exists already (--force replaces it)", to.display()));
+            }
+            let done = s.export(&id, &to).map_err(|e| e.to_string())?;
+            println!("Saved \"{name}\" to {}", to.display());
+            if done.missing > 0 {
+                eprintln!("{} of its pictures or files aren't on this computer and are left out.", done.missing);
+            }
+        }
+        Cmd::Import { file } => {
+            let b = s.import(Path::new(&file), u64::MAX).map_err(|e| e.to_string())?;
+            println!("Made board \"{}\" ({}) with {} pins", b.name, b.id, b.pins.len());
         }
         Cmd::Path => println!("{}", s.root().display()),
     }

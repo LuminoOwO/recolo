@@ -4,6 +4,19 @@ Versions: a release with bug fixes only raises the last number (0.2.0 → 0.2.1)
 bigger changes raise the middle one (0.2.x → 0.3.0). Each version's section here becomes the
 text of its GitHub release.
 
+## [0.14.0] - 2026-12-30
+
+### Added
+- **Export and import boards:** Boards → Export… saves a board with all its pictures and files as one
+  `.recolo` file (Ctrl+E); Import… makes a new board from one (Ctrl+O). Dropping the file on the window
+  works as well, and on Android so does sharing it to Recolo. Exports from the phone land in
+  Download/Recolo.
+- `recolo export` and `recolo import` do the same in the terminal.
+
+The file is an ordinary zip with `board.json` and `assets/`, like a board's folder. The trash stays out of
+it, and an imported board is not shared with AI until you say so. Files pinned by their path on a computer
+stay just a path.
+
 ## [0.13.0] - 2026-12-30
 
 ### Added

@@ -185,34 +185,70 @@ export const api = {
   takeShared: () => call<Shared[]>("take_shared"),
   /** A file from the page (file chooser) copied into the board. */
   importFile: (board: string, file: File, x: number, y: number, parent?: string) => importFile(board, file, x, y, parent),
+  /** Saves a board with its pictures as one file; `path`: where it went ("" if cancelled). */
+  exportBoard: (board: string) => exportBoard(board),
+  /** Makes a new board from an exported file (a path on this device, or a file from the page). */
+  importBoard: (from: string | File) => importBoard(from),
   /** Saves a copy of a pin's picture or file; returns where it went ("" if cancelled). */
   saveCopy: (board: string, pin: Pin) => saveCopy(board, pin),
 };
 
+const uploadId = () => Math.random().toString(36).slice(2) + Date.now().toString(36);
+
+/** Hands a file from the page to the app, in parts (Android's IPC only carries JSON, so no raw bodies). */
+async function uploadToApp(file: File): Promise<string> {
+  const id = uploadId();
+  const PART = 4 << 20;
+  let offset = 0;
+  do {
+    const url = await blobDataUrl(file.slice(offset, offset + PART));
+    offset = await call<number>("upload_part", { id, offset, data: url.slice(url.indexOf(",") + 1) });
+  } while (offset < file.size);
+  return id;
+}
+
+/** Big files go in parts: proxies in front of the server cap one request (Cloudflare at 100 MB). */
+async function uploadToServer<T>(url: string, file: File, headers: Record<string, string> = {}): Promise<T> {
+  const PART = 32 << 20;
+  const id = uploadId();
+  for (let offset = 0; ; offset += PART) {
+    const parts: Record<string, string> = file.size > PART ? { "x-upload": id, "x-offset": String(offset), "x-total": String(file.size) } : {};
+    const r = await serverFetch(url, { method: "POST", body: file.slice(offset, offset + PART), headers: { ...headers, ...parts, "Content-Type": "application/octet-stream" } });
+    if (r.status !== 202) return r.json();
+  }
+}
+
+async function exportBoard(board: string): Promise<{ path: string; missing: number }> {
+  if (inTauri) return call("export_board", { board });
+  let href = `/api/boards/${encodeURIComponent(board)}/export`;
+  if (onServer) await serverFetch("/api/boards"); // still logged in? (a download can't say so)
+  else href = URL.createObjectURL(new Blob([JSON.stringify(await mock("open_board", { board }))]));
+  download(href, `${board}.recolo`);
+  return { path: "your downloads", missing: 0 };
+}
+
+async function importBoard(from: string | File): Promise<Board> {
+  if (typeof from === "string") return call<Board>("import_board", { path: from, upload: null });
+  if (inTauri) return call<Board>("import_board", { path: null, upload: await uploadToApp(from) });
+  if (onServer) return uploadToServer<Board>("/api/import", from);
+  return mock("import_board", { json: await from.text() }) as Promise<Board>;
+}
+
+/** An ordinary browser download. */
+function download(href: string, name: string) {
+  const a = document.createElement("a");
+  a.href = href;
+  a.download = name;
+  a.rel = "noopener";
+  document.body.append(a);
+  a.click();
+  a.remove();
+}
+
 async function importFile(board: string, file: File, x: number, y: number, parent?: string): Promise<Change> {
   const headers: Record<string, string> = { "x-board": encodeURIComponent(board), "x-name": encodeURIComponent(file.name || "file"), "x-x": String(Math.round(x)), "x-y": String(Math.round(y)), "x-parent": encodeURIComponent(parent ?? "") };
-  if (inTauri) {
-    // In parts (Android's IPC only carries JSON, so no raw bodies there), then into the board.
-    const id = Math.random().toString(36).slice(2) + Date.now().toString(36);
-    const PART = 4 << 20;
-    let offset = 0;
-    do {
-      const url = await blobDataUrl(file.slice(offset, offset + PART));
-      offset = await call<number>("upload_part", { id, offset, data: url.slice(url.indexOf(",") + 1) });
-    } while (offset < file.size);
-    return call<Change>("upload_done", { id, board, name: file.name || "file", x, y, parent: parent ?? null });
-  }
-  if (onServer) {
-    // Big files in parts: proxies in front of the server cap one request (Cloudflare at 100 MB).
-    const PART = 32 << 20;
-    const id = Math.random().toString(36).slice(2) + Date.now().toString(36);
-    const url = `/api/boards/${encodeURIComponent(board)}/upload`;
-    for (let offset = 0; ; offset += PART) {
-      const parts: Record<string, string> = file.size > PART ? { "x-upload": id, "x-offset": String(offset), "x-total": String(file.size) } : {};
-      const r = await serverFetch(url, { method: "POST", body: file.slice(offset, offset + PART), headers: { ...headers, ...parts, "Content-Type": "application/octet-stream" } });
-      if (r.status !== 202) return r.json();
-    }
-  }
+  if (inTauri) return call<Change>("upload_done", { id: await uploadToApp(file), board, name: file.name || "file", x, y, parent: parent ?? null });
+  if (onServer) return uploadToServer(`/api/boards/${encodeURIComponent(board)}/upload`, file, headers);
   return mock("import_file", { board, name: file.name, type: file.type, x, y, parent }) as Promise<Change>;
 }
 
@@ -230,13 +266,7 @@ async function saveCopy(board: string, pin: Pin): Promise<string> {
   // In a browser: an ordinary download.
   const href = pin.asset ? assetUrlNow(board, pin.asset) : pin.url ?? "";
   if (!href) throw "Nothing to save";
-  const a = document.createElement("a");
-  a.href = href;
-  a.download = pin.title && /\.\w{1,8}$/.test(pin.title) ? pin.title : (pin.asset ?? "").replace(/-[0-9a-f]{8}(\.\w+)$/, "$1") || "picture";
-  a.rel = "noopener";
-  document.body.append(a);
-  a.click();
-  a.remove();
+  download(href, pin.title && /\.\w{1,8}$/.test(pin.title) ? pin.title : (pin.asset ?? "").replace(/-[0-9a-f]{8}(\.\w+)$/, "$1") || "picture");
   return "your downloads";
 }
 

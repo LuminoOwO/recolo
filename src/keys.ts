@@ -40,6 +40,8 @@ export const COMMANDS: Command[] = [
   { id: "boards", what: "Boards list", keys: ["B"] },
   { id: "next", what: "Next board", keys: ["Ctrl+PageDown"] },
   { id: "prev", what: "Previous board", keys: ["Ctrl+PageUp"] },
+  { id: "export", what: "Export the board as a file", keys: ["Ctrl+E"] },
+  { id: "import", what: "Import a board from a file", keys: ["Ctrl+O"] },
   { id: "tray", what: "From Claude tray (when pins wait there)", keys: ["I"] },
   { id: "theme", what: "Light / dark", keys: ["D"] },
   { id: "settings", what: "Settings", keys: ["Ctrl+,"] },

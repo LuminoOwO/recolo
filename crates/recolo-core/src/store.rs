@@ -535,7 +535,7 @@ pub fn name_fingerprint(name: &str) -> Option<&str> {
 /// The name a file gets in a board's assets. It carries a fingerprint of the content: two devices
 /// adding different pictures called "photo.png" can't clash when they sync, and the same picture
 /// twice is stored once. `head`: the start of the file (its type).
-fn asset_name(name_hint: &str, head: &[u8], fingerprint: &str) -> String {
+pub(crate) fn asset_name(name_hint: &str, head: &[u8], fingerprint: &str) -> String {
     // Pictures get their real type's extension; other files keep theirs (only letters and digits).
     let ext = picture_ext(head)
         .map(str::to_string)

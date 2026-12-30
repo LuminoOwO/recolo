@@ -15,10 +15,12 @@
 //! [`Store::update`], which takes a file lock, so the app, the CLI and Claude
 //! can all write at the same time without losing each other's changes.
 
+mod bundle;
 mod model;
 pub mod ops;
 mod store;
 
+pub use bundle::{bundle_name, is_bundle, Exported, BUNDLE_EXT};
 pub use model::*;
 pub use store::*;
 

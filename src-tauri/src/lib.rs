@@ -342,6 +342,54 @@ async fn save_copy(handle: tauri::AppHandle, board: String, id: String) -> Res<S
     Ok(dest.display().to_string())
 }
 
+#[derive(Serialize)]
+struct Saved {
+    /// Where it went ("" when the dialog was cancelled).
+    path: String,
+    /// Pictures and files that aren't on this device and were left out.
+    missing: usize,
+}
+
+/// Saves a board as one file. Desktop: asks where; phones: into Download/Recolo.
+#[tauri::command]
+async fn export_board(handle: tauri::AppHandle, board: String) -> Res<Saved> {
+    let name = recolo_core::bundle_name(&handle.state::<App>().store.load(&board).map_err(e)?.name);
+    #[cfg(desktop)]
+    let dest = {
+        let mut d = rfd::AsyncFileDialog::new().set_title("Export board").set_file_name(&name).add_filter("Recolo board", &[recolo_core::BUNDLE_EXT]);
+        if let Ok(dir) = handle.path().document_dir() {
+            d = d.set_directory(dir);
+        }
+        let Some(f) = d.save_file().await else { return Ok(Saved { path: String::new(), missing: 0 }) };
+        f.path().to_path_buf()
+    };
+    #[cfg(mobile)]
+    let dest = {
+        let dir = PathBuf::from("/storage/emulated/0/Download/Recolo");
+        std::fs::create_dir_all(&dir).map_err(|x| format!("{}: {x}", dir.display()))?;
+        free_name(&dir, &name)
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        let done = handle.state::<App>().store.export(&board, &dest).map_err(e)?;
+        Ok(Saved { path: dest.display().to_string(), missing: done.missing })
+    })
+    .await
+    .map_err(|x| x.to_string())?
+}
+
+/// Makes a new board from an exported file: a path on this device, or an upload from the page
+/// (`upload_part`; phones).
+#[tauri::command]
+async fn import_board(handle: tauri::AppHandle, path: Option<String>, upload: Option<String>) -> Res<Board> {
+    let uploaded = upload.map(|id| upload_file(&handle, &id)).transpose()?;
+    let from = uploaded.clone().or(path.map(PathBuf::from)).ok_or("no file")?;
+    let done = tauri::async_runtime::spawn_blocking(move || handle.state::<App>().store.import(&from, u64::MAX).map_err(e)).await.map_err(|x| x.to_string())?;
+    if let Some(f) = uploaded {
+        let _ = std::fs::remove_file(f);
+    }
+    done
+}
+
 /// A file name for a saved copy: the pin's title if it looks like one, else the stored name
 /// without its fingerprint (`cat-1a2b3c4d.png` → `cat.png`).
 fn nice_name(p: &Pin, stored: &str) -> String {
@@ -952,6 +1000,8 @@ pub fn run() {
             upload_part,
             upload_done,
             save_copy,
+            export_board,
+            import_board,
             search,
             take_shared,
         ])

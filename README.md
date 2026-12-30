@@ -52,6 +52,7 @@ recolo fold "Homelab rack"
 recolo mv p7 --in "Homelab rack"            # or --out, or --at 400,300
 recolo ls --tree
 recolo search undervolt
+recolo export notes.recolo            # the board with its pictures as one file; recolo import makes a board from it
 recolo rm p7
 recolo boards / recolo board new "Homelab" / recolo -b homelab ls
 ```

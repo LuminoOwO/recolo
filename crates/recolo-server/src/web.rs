@@ -835,6 +835,35 @@ impl Server {
                 self.changed(id);
                 Ok(json_reply(200, &serde_json::to_value(c).unwrap_or_default()))
             }
+            // A board as one file, to download.
+            (Method::Get, ["boards", id, "export"]) => {
+                let name = recolo_core::bundle_name(&self.store.load(id).map_err(core)?.name);
+                let dir = self.store.root().join(".server").join("tmp");
+                fs::create_dir_all(&dir).map_err(|e| error(500, &e.to_string()))?;
+                let tmp = dir.join(format!("export-{}-{:?}", recolo_core::now_ms(), std::thread::current().id()));
+                let made = self.store.export(id, &tmp).map_err(core);
+                // Opened before it's removed: the file is gone once it has been sent.
+                let r = made.and_then(|_| file_reply(&tmp, "application/octet-stream", None));
+                let _ = fs::remove_file(&tmp);
+                Ok(r?
+                    .with_header(header("Content-Disposition", &format!("attachment; filename*=UTF-8''{}", encode_uri(&name))))
+                    .with_header(header("X-Content-Type-Options", "nosniff"))
+                    .with_header(header("Cache-Control", "no-store")))
+            }
+            // The web page sending an exported board (in parts like other uploads): a new board.
+            (Method::Post, ["import"]) => {
+                let upload = Self::header(req, "x-upload").unwrap_or("").to_string();
+                let key = recolo_core::fingerprint(format!("{device}/{upload}/{:?}", upload.is_empty().then(|| std::thread::current().id())).as_bytes());
+                let part = self.store.root().join(".server").join("tmp").join(format!(".part-{key}"));
+                if !self.receive(req, &part)? {
+                    return Ok(json_reply(202, &json!({})));
+                }
+                let done = self.store.import(&part, self.max_file);
+                let _ = fs::remove_file(&part);
+                let b = done.map_err(core)?;
+                self.boards_changed();
+                Ok(json_reply(200, &serde_json::to_value(b).unwrap_or_default()))
+            }
             // The web page's commands (the same ones the desktop app runs).
             (Method::Post, ["cmd", cmd]) => {
                 let args = Self::body_json(req)?;
@@ -916,6 +945,11 @@ pub fn spawn(server: Arc<Server>) -> String {
         }
     });
     addr
+}
+
+/// Everything but plain letters and digits as `%XX`, for a file name in a header.
+fn encode_uri(s: &str) -> String {
+    s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
 }
 
 /// `%XX` escapes decoded (file names in upload headers).
