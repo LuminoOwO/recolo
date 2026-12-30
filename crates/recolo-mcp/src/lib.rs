@@ -1,6 +1,7 @@
 //! The Recolo MCP server as a library: `handle` answers one JSON-RPC message. Used by the
 //! `recolo-mcp` stdio program and by recolo-server (MCP over HTTP, the claude.ai connector).
 
+mod picture;
 pub mod tools;
 
 use serde_json::{json, Value};
@@ -36,10 +37,13 @@ pub fn handle_as(store: &recolo_core::Store, msg: &Value, local_files: bool) -> 
             let name = params.get("name").and_then(Value::as_str).unwrap_or("");
             let args = params.get("arguments").cloned().unwrap_or(json!({}));
             Ok(match tools::call_as(store, name, &args, local_files) {
-                Ok(v) => json!({
-                    "content": [{"type": "text", "text": serde_json::to_string_pretty(&v).unwrap_or_default()}],
-                    "structuredContent": v,
-                }),
+                Ok(mut v) => {
+                    // A picture goes into the answer as an image, not as text (see tools::IMAGE).
+                    let image = v.as_object_mut().and_then(|m| m.remove(tools::IMAGE));
+                    let mut content = vec![json!({"type": "text", "text": serde_json::to_string_pretty(&v).unwrap_or_default()})];
+                    content.extend(image);
+                    json!({"content": content, "structuredContent": v})
+                }
                 Err(e) => json!({"content": [{"type": "text", "text": e}], "isError": true}),
             })
         }

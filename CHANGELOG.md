@@ -4,6 +4,14 @@ Versions: a release with bug fixes only raises the last number (0.2.0 → 0.2.1)
 bigger changes raise the middle one (0.2.x → 0.3.0). Each version's section here becomes the
 text of its GitHub release.
 
+## [0.7.0] - 2026-12-30
+
+### New
+- **Claude can look at the pictures on your boards.** Until now the connector only told it the file
+  name. A new tool, `get_picture`, shows it an image pin's picture (large photos are scaled down and
+  turned upright). The usual rules hold: hidden pins and boards that aren't shared with AI stay out of
+  reach. With the claude.ai connector, update your `recolo-server` for this.
+
 ## [0.6.6] - 2026-12-30
 
 ### Fixed

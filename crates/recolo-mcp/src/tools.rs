@@ -5,11 +5,14 @@ use std::path::Path;
 pub const INSTRUCTIONS: &str = "Recolo is the user's pinboard app (formerly called Pinboard): a virtual cork board for remembering \
 projects and their key facts, planning, keeping track of things, and everyday life. When the user talks about their \
 pinboard, cork board, boards, pins, Recolo or the \"From Claude\" tray, they mean this. \
-Boards hold pins (notes, links, images, files, dirs) that can sit in folders and be connected with lines (strings). Read with list_boards / get_board / search_pins before changing things. \
+Boards hold pins (notes, links, images, files, dirs) that can sit in folders and be connected with lines (strings). Read with list_boards / get_board / search_pins before changing things; get_picture shows an image pin's picture. \
 Pins you add wait in the board's \"From Claude\" tray for the user to place, unless you pass x/y or a folder \
 (or place_on_board: true). Refer to pins by id (p12) or by their title. Leave the user's layout alone unless asked. \
 Only boards the user shared with AI are visible; pins marked read_only can be read but not changed, moved, removed \
 or connected, and some pins may be hidden from you entirely. The user decides this in Recolo; don't try to work around it.";
+
+/// Key under which a tool's answer carries a picture; `handle_as` turns it into MCP image content.
+pub const IMAGE: &str = "_image";
 
 fn s(desc: &str) -> Value {
     json!({"type": "string", "description": desc})
@@ -74,6 +77,14 @@ fn list_all() -> Vec<Value> {
             "Find pins whose title, text, url or path contain all the words. All boards unless board is given.",
             json!({"query": s("Words to look for")}),
             &["query"],
+            true,
+        ),
+        tool(
+            "get_picture",
+            "Look at a picture",
+            "Shows the picture of an image pin (large photos come scaled down).",
+            json!({"pin": s("Pin id, title or file name")}),
+            &["pin"],
             true,
         ),
         tool(
@@ -299,6 +310,29 @@ pub fn call_as(store: &Store, name: &str, a: &Value, local_files: bool) -> Resul
                 if let Some(u) = f.pin.url.as_ref().or(f.pin.path.as_ref()) { v["target"] = json!(u); }
                 v
             }).collect::<Vec<_>>()}))
+        }
+        "get_picture" => {
+            let id = board()?;
+            // Through ai_view: a hidden pin doesn't exist here, so its picture can't be asked for either.
+            let b = store.load(&id).map_err(e)?.ai_view();
+            let r = req(a, "pin")?;
+            let p = match b.pins.iter().find(|p| p.asset.as_deref() == Some(r)) {
+                Some(p) => p,
+                None => b.find(r).map_err(e)?,
+            };
+            let Some(file) = p.asset.as_deref().filter(|_| p.kind == Kind::Image) else {
+                return Err(match (&p.kind, &p.url) {
+                    (Kind::Image, Some(u)) => format!("'{}' shows a picture from the web, Recolo has no copy of it: {u}", p.label()),
+                    _ => format!("'{}' is a {}, not a picture", p.label(), p.kind.name()),
+                });
+            };
+            let path = store.asset_path(&id, file).ok_or("the picture isn't here yet (it may still be syncing)")?;
+            let pic = crate::picture::load(&path)?;
+            let mut v = pin_json(&b, p);
+            v["width"] = json!(pic.width);
+            v["height"] = json!(pic.height);
+            v[IMAGE] = json!({"type": "image", "data": pic.base64, "mimeType": pic.mime});
+            Ok(v)
         }
         "pin" => {
             let id = board()?;
@@ -596,6 +630,43 @@ mod tests {
         call(&st, "update_pin", &json!({"pin": "open idea", "text": "open idea, edited"})).unwrap();
         let after = st.load(&id).unwrap();
         assert!(after.pins.iter().any(|p| p.text == "signed contract"), "read-only pin unchanged");
+    }
+
+    #[test]
+    fn pictures_can_be_looked_at_unless_hidden() {
+        let d = tempfile::tempdir().unwrap();
+        let st = shared_store(&d);
+        let id = st.resolve(None).unwrap();
+        let mut png = Vec::new();
+        image::DynamicImage::new_rgb8(3000, 1500).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+        let asset = st.import_asset(&id, "holiday.png", &png).unwrap();
+        let (_, p) = st.update(&id, |b| b.add_pin(NewPin { kind: Some(Kind::Image), asset: Some(asset.clone()), x: Some(0.0), y: Some(0.0), ..Default::default() })).unwrap();
+        let ask = |pin: &str| crate::handle_as(&st, &json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "get_picture", "arguments": {"pin": pin}}}), false).unwrap()["result"].clone();
+        for r in [p.id.as_str(), asset.as_str()] {
+            let v = ask(r);
+            let img = &v["content"][1];
+            assert_eq!(img["type"], json!("image"), "{v}");
+            assert_eq!(v["structuredContent"]["width"], json!(3000));
+            assert!(v["structuredContent"].get(IMAGE).is_none() && !v["content"][0]["text"].as_str().unwrap().contains(IMAGE), "the picture isn't repeated as text");
+            use base64::Engine;
+            let bytes = base64::engine::general_purpose::STANDARD.decode(img["data"].as_str().unwrap()).unwrap();
+            let small = image::load_from_memory(&bytes).unwrap();
+            assert_eq!((small.width(), small.height()), (1568, 784), "scaled down");
+        }
+        let note = call(&st, "pin", &json!({"kind": "note", "text": "just text"})).unwrap();
+        assert!(call(&st, "get_picture", &json!({"pin": note["id"]})).unwrap_err().contains("not a picture"));
+        // Hidden pins and unshared boards: nothing, by id or by file name.
+        st.update(&id, |b| b.set_ai(&p.id, AiRule::Hidden).map(|_| ())).unwrap();
+        for r in [p.id.as_str(), asset.as_str()] {
+            assert_eq!(ask(r)["isError"], json!(true));
+        }
+        st.update(&id, |b| {
+            b.set_ai(&p.id, AiRule::Open)?;
+            b.set_ai_share(false);
+            Ok(())
+        })
+        .unwrap();
+        assert!(call(&st, "get_picture", &json!({"pin": p.id})).unwrap_err().contains("isn't shared"));
     }
 
     #[test]
