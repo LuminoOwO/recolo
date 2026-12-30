@@ -428,7 +428,7 @@ function mockAdmin(action: string | null, a: Record<string, unknown>): unknown {
     const name = String(a.name).trim();
     if (!name) throw "give the token a name, e.g. the device it's for";
     if (s.devices.some((d) => d.name.toLowerCase() === name.toLowerCase())) throw `there is already a token called '${name}' (remove it first)`;
-    s.devices.push({ name, created: Date.now(), last_used: 0, admin: false, me: false });
+    s.devices.push({ name, created: Date.now(), last_used: 0, admin: false, notes_only: !!a.notes_only, me: false } as (typeof s.devices)[number]);
     return { name, token: "pb_exampleexampleexampleexampleexampleexampl" };
   }
   if (action === "remove-device") s.devices = s.devices.filter((d) => d.name !== a.name);

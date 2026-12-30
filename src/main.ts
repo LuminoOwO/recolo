@@ -7,13 +7,14 @@ import { smartSnap, SNAP_PX, type Guide } from "./snap";
 import { loadGrid, saveGrid } from "./grid";
 import { COMMANDS, FIXED, commandOf, keyHint, keysOf, showKey } from "./keys";
 import { openSettings, syncLine, watchSync } from "./settings";
-import type { Arrow, Board, BoardSummary, Change, Edge, Found, Kind, NewPin, Peek, Pin, Shared } from "./types";
+import type { Arrow, Board, BoardSummary, Change, Edge, Found, Kind, NewPin, Peek, Pin, Remind, Shared } from "./types";
 import { boardRef, BOARD_URL, COLORS, FOLDED_H, FOLDED_W, FOLDER_H } from "./types";
 import { icons } from "./icons";
 import { applyCork } from "./cork";
 import { openPlayer, openViewer, openTube } from "./viewer";
 import { youtube } from "./youtube";
-import { askPlace, keepWaiting, listen, waiting, type Spoken } from "./voice";
+import { askPlace, keepWaiting, listen, waiting, type Answer, type Guess, type Spoken } from "./voice";
+import { loadVoice, plain, tellAndroid, understand } from "./commands";
 import { askReminder, reload as reloadReminders, startReminders } from "./reminders";
 import { badge, due, next, rhythm, switched, when } from "./remind";
 import { closeDialog, closeMenu, confirmBox, dialog, esc, h, menu, toast } from "./ui";
@@ -2221,7 +2222,7 @@ async function placeWaiting() {
     for (let list = waiting(); list.length; list = waiting()) {
       // Another window is open: ask once it's closed.
       while (document.querySelector(".pb-dialog, #viewer")) await new Promise((r) => setTimeout(r, 700));
-      if (!(await placeSpoken({ text: list[0] }, list.length - 1))) return;
+      if (!(await placeSpoken({ text: list[0].text }, list.length - 1, new Date(list[0].at)))) return;
       keepWaiting(waiting().slice(1));
     }
   } finally {
@@ -2229,24 +2230,88 @@ async function placeWaiting() {
   }
 }
 
-/** Asks where it goes and puts it there; false if that didn't work. */
-async function placeSpoken(it: Spoken, more: number): Promise<boolean> {
+/** The board, folder or note someone named, this board's first. */
+async function findPlace(name: string): Promise<{ board: string; folder?: string; note?: { id: string; title: string } } | null> {
+  const v = loadVoice(), want = plain(name, v);
+  if (!want) return null;
+  const is = (s?: string) => !!s && plain(s, v) === want;
+  const here = S.board!.id;
+  const found = (await api.search(plain(name, v, true)).catch(() => [])).filter((f) => !f.pin.inbox).sort((a, b) => Number(b.board === here) - Number(a.board === here));
+  const folder = found.find((f) => f.pin.kind === "folder" && is(f.pin.title));
+  // A note goes by its title, or by its first line when it has none ("Shopping:" over a checklist).
+  const first = (p: Pin) => p.title || p.text?.split("\n")[0];
+  const note = found.find((f) => f.pin.kind === "note" && !f.pin.remind?.clock && is(first(f.pin)));
+  const asFolder = folder && { board: folder.board, folder: folder.pin.id };
+  const asNote = note && { board: note.board, note: { id: note.pin.id, title: first(note.pin)! } };
+  const board = S.boards.find((b) => is(b.name));
+  if (asFolder?.board === here || asNote?.board === here) return asNote?.board === here ? asNote : asFolder!;
+  return board ? { board: board.id } : asNote ?? asFolder ?? null;
+}
+
+/** Works out what was meant, asks where it goes and puts it there; false if that didn't work. */
+async function placeSpoken(it: Spoken, more: number, said = new Date()): Promise<boolean> {
   await refreshBoards();
-  const a = await askPlace(it, S.boards, S.board!.id, more);
+  const here = S.board!.id, prefs = loadVoice();
+  let guess: Guess | undefined;
+  if (it.text) {
+    let meant = understand(it.text, prefs, said);
+    const place = meant.target ? await findPlace(meant.target) : null;
+    if (meant.what === "open") {
+      if (place) {
+        const id = place.folder ?? place.note?.id;
+        if (id) await goToPin(place.board, id);
+        else if (place.board !== here) await openBoard(place.board);
+        return true;
+      }
+      meant = { what: "note", text: it.text };
+    }
+    if (meant.what === "search") {
+      showSearch();
+      const box = document.querySelector<HTMLInputElement>("#search-q")!;
+      box.value = meant.text;
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+      return true;
+    }
+    guess = { meant, board: here, ...place, ...(meant.target && !place && { missing: meant.target }) };
+    // "Put the kettle on the stove": no such place, so it's just a note.
+    it = { text: meant.what === "add" && !place ? it.text : meant.text };
+  }
+  const what = guess?.meant.what ?? "note", r = guess?.meant.remind;
+  const clear = what === "alarm" || (what === "remind" ? !!r : what === "add" ? !guess!.missing : what === "list");
+  const a: Answer = prefs.ask === "always" || (prefs.ask === "unclear" && !clear)
+    ? await askPlace(it, S.boards, here, more, guess)
+    : { what: clear ? "place" : "later", board: guess?.board ?? here, folder: guess?.folder, note: guess?.note?.id, text: it.text, ...(r && { at: r.at, repeat: r.repeat }) };
   if (a.what === "drop") return true;
-  const later = a.what === "later", folder = later ? undefined : a.folder;
+  const later = a.what === "later", folder = later ? undefined : a.folder, note = later ? undefined : a.note;
+  const lines = (a.text ?? "").split("\n").map((l) => l.trim()).filter(Boolean);
+  const remind: Remind | undefined = a.at ? { at: a.at, ...(a.repeat && a.repeat !== "once" && { repeat: a.repeat }), ...(what === "alarm" && { clock: true, loud: true }) } : undefined;
+  const pin: NewPin = what === "alarm" && remind
+    ? { kind: "note", title: a.text || undefined, color: "blue", w: 220, remind }
+    // Several things at once are a checklist, on a board as well.
+    : { kind: "note", text: what === "list" || (what === "add" && lines.length > 1) ? lines.map((l) => `- [ ] ${l}`).join("\n") : a.text, ...(remind && { remind }) };
   const put = async (board: string, at?: { x: number; y: number }) => {
+    if (note) {
+      const old = (await api.openBoard(board)).pins.find((p) => p.id === note);
+      if (!old) throw "That note isn't there any more.";
+      // As checkboxes if the note has some.
+      const box = /^\s*[-*] \[[ xX]\]/m.test(old.text ?? "") ? "- [ ] " : "";
+      return api.updatePin(board, note, { text: [old.text?.trimEnd(), ...lines.map((l) => box + l)].filter(Boolean).join("\n") });
+    }
     const c = it.audio
       ? await api.importFile(board, it.audio, at?.x ?? 0, at?.y ?? 0, folder)
-      : await api.addPin(board, { kind: "note", text: a.text, ...(folder ? { parent: folder } : at) });
+      : await api.addPin(board, { ...pin, ...(folder ? { parent: folder } : at) });
     return later ? api.updatePin(board, c.pin!.id, { inbox: true }) : c;
   };
   const name = S.boards.find((b) => b.id === a.board)?.name ?? "the board";
-  if (a.board === S.board!.id) {
-    const r = await run(() => put(a.board, freeSpot(centre())));
-    if (!r?.pin) return false;
-    if (later) toast("It waits in the tray.", "info", { label: "Show", run: () => toggleTray(true) });
-    else goToPin(a.board, r.pin.id);
+  const tell = remind ? `${remind.clock ? "Rings" : "Reminds you"} ${when(next(remind) ?? remind.at)}. ` : "";
+  if (a.board === here) {
+    const done = await run(() => put(a.board, freeSpot(centre())));
+    if (!done) return false;
+    if (later) toast(`${tell}It waits in the tray.`, "info", { label: "Show", run: () => toggleTray(true) });
+    else {
+      if (tell) toast(tell.trim());
+      goToPin(a.board, note ?? done.pin!.id);
+    }
     return true;
   }
   try {
@@ -2254,8 +2319,9 @@ async function placeSpoken(it: Spoken, more: number): Promise<boolean> {
     const there = (await api.openBoard(a.board)).pins.filter((p) => !p.parent && !p.inbox && !p.on);
     const at = there.length ? { x: Math.min(...there.map((p) => p.x)), y: Math.max(...there.map((p) => p.y + (p.h ?? 200))) + 40 } : { x: 0, y: 0 };
     const c = await put(a.board, at);
-    toast(later ? `It waits in the tray of "${name}".` : `Put on "${name}".`, "info", { label: "Show", run: () => goToPin(a.board, c.pin!.id) });
+    toast(`${tell}${later ? `It waits in the tray of "${name}".` : `Put on "${name}".`}`, "info", { label: "Show", run: () => goToPin(a.board, note ?? c.pin!.id) });
     refreshBoards();
+    reloadReminders();
     return true;
   } catch (e) {
     toast(String(e), "error");
@@ -2270,7 +2336,7 @@ async function takeShared() {
   } catch {
     return;
   }
-  const spoken = items.filter((it) => it.voice && it.text.trim()).map((it) => it.text.trim());
+  const spoken = items.filter((it) => it.voice && it.text.trim()).map((it) => ({ text: it.text.trim(), at: it.at || Date.now() }));
   if (spoken.length) keepWaiting([...waiting(), ...spoken]);
   items = items.filter((it) => !it.voice);
   if (waiting().length) placeWaiting();
@@ -4084,6 +4150,7 @@ const fonts = Promise.all([300, 400, 600, 700].map((w) => document.fonts.load(`$
     const look = () => [0, 1000, 2500, 5000, 9000, 15000].forEach((ms) => setTimeout(takeShared, ms));
     look();
     window.addEventListener("recolo-voice", takeShared);
+    tellAndroid();
     document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && look());
   }
   plane.focus();

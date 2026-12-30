@@ -90,6 +90,9 @@ podman exec recolo recolo-server ai list              # AI apps connected over O
 podman exec recolo recolo-server ai rm all            # disconnect them
 ```
 
+**For voice assistants and automations** make tokens that can only hand in notes (`token add <name> --notes-only`), see
+[voice.md](voice.md).
+
 **From the app instead:** make one device an admin, and it can do all of this in **⚙ Settings → Server**: make and
 remove tokens, disconnect AI apps, change the file limit, look for new app versions. Only the server itself can make
 a device an admin, and admins can only be removed there, so a lost phone can't lock you out:

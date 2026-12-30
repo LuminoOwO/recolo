@@ -61,6 +61,9 @@ enum TokenCmd {
         /// Let this device look after the server from its settings
         #[arg(long)]
         admin: bool,
+        /// It can only hand in notes (POST /api/note): for voice assistants and automations
+        #[arg(long, conflicts_with = "admin")]
+        notes_only: bool,
     },
     /// Let a device look after the server from its settings (devices, AI apps, limits)
     Admin {
@@ -99,7 +102,10 @@ fn main() -> ExitCode {
             }
             web::serve(Arc::new(server), &listen)
         }
-        Cmd::Token { cmd: TokenCmd::Add { name, admin } } => server.tokens.add(&name).and_then(|t| if admin { server.tokens.set_admin(&name, true).map(|_| t) } else { Ok(t) }).map(|t| {
+        Cmd::Token { cmd: TokenCmd::Add { name, notes_only: true, .. } } => server.tokens.add_notes_only(&name).map(|t| {
+            println!("Token for {name} (shown only now):\n\n  {t}\n\nIt can only hand in notes: POST <this server>/api/note with \"Authorization: Bearer <token>\" (see docs/voice.md).");
+        }),
+        Cmd::Token { cmd: TokenCmd::Add { name, admin, .. } } => server.tokens.add(&name).and_then(|t| if admin { server.tokens.set_admin(&name, true).map(|_| t) } else { Ok(t) }).map(|t| {
             println!("Token for {name} (shown only now):\n\n  {t}\n\nEnter it in Recolo's sync settings or on the web page's login.");
         }),
         Cmd::Token { cmd: TokenCmd::Admin { name, off } } => server.tokens.set_admin(&name, !off).map(|_| {
@@ -112,7 +118,7 @@ fn main() -> ExitCode {
             }
             for t in list {
                 let used = if t.last_used == 0 { "never used".to_string() } else { format!("last used {}", ago(t.last_used)) };
-                println!("{:<24} made {}, {used}{}", t.name, ago(t.created), if t.admin { ", admin" } else { "" });
+                println!("{:<24} made {}, {used}{}", t.name, ago(t.created), if t.admin { ", admin" } else if t.notes_only { ", only hands in notes" } else { "" });
             }
             Ok(())
         }
@@ -234,6 +240,38 @@ mod tests {
         assert_eq!(http(&addr, "GET", "/api/boards", Some(&token), b"").0, 401);
         let new = recolo_server::auth::Tokens::open(d.path()).add("test laptop").unwrap();
         assert_eq!(http(&addr, "GET", "/api/boards", Some(&new), b"").0, 200, "a new one works right away too");
+    }
+
+    #[test]
+    fn a_notes_only_token_hands_in_notes_and_nothing_else() {
+        let (d, addr, laptop) = start();
+        let tokens = recolo_server::auth::Tokens::open(d.path());
+        let siri = tokens.add_notes_only("Assistant").unwrap();
+        assert!(tokens.set_admin("Assistant", true).is_err(), "never an admin");
+        let store = recolo_core::Store::open(d.path()).unwrap();
+        store.create("Home").unwrap(); // the default board
+        let shop = store.create("Shopping").unwrap();
+        let post = |t: Option<&str>, kind: &str, body: &str| {
+            let (code, _, b) = http_with(&addr, "POST", "/api/note", t, &format!("Content-Type: {kind}\r\n"), body.as_bytes());
+            (code, json_of(&b))
+        };
+        let js = "application/json";
+        assert_eq!(post(Some(&siri), js, r#"{"text": "milk", "board": "shopping"}"#).0, 200);
+        assert_eq!(post(Some(&siri), "application/x-www-form-urlencoded", "text=eggs+%26+bread&board=Shopping").0, 200);
+        assert_eq!(post(Some(&laptop), "text/plain", "to the default board").0, 200, "an ordinary token may too");
+        let pins = store.load(&shop.id).unwrap().pins;
+        assert_eq!(pins.iter().map(|p| (p.text.as_str(), p.inbox)).collect::<Vec<_>>(), [("milk", true), ("eggs & bread", true)]);
+        assert_eq!(post(Some(&siri), js, r#"{"text": " "}"#).0, 400);
+        assert_eq!(post(Some(&siri), js, r#"{"text": "x", "board": "nope"}"#).0, 404);
+        assert_eq!(post(Some(&siri), js, &json!({"text": "x".repeat(20_001)}).to_string()).0, 413);
+        assert_eq!(post(None, js, r#"{"text": "x"}"#).0, 401);
+        assert_eq!(post(Some("pb_wrong"), js, r#"{"text": "x"}"#).0, 401);
+        // Nothing else opens with it.
+        for (m, p) in [("GET", "/api/boards"), ("GET", "/api/admin"), ("GET", "/api/changes"), ("POST", "/api/cmd/list_boards"), ("POST", "/mcp"), ("DELETE", "/api/boards/shopping")] {
+            assert_eq!(http(&addr, m, p, Some(&siri), b"{}").0, 401, "{m} {p}");
+        }
+        assert_eq!(http(&addr, "POST", "/api/login", None, json!({"token": siri}).to_string().as_bytes()).0, 401);
+        assert!(json_of(&http(&addr, "GET", "/api/ping", Some(&siri), b"").2)["device"].is_null());
     }
 
     #[test]

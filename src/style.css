@@ -561,6 +561,17 @@ html[data-strings="hidden"] #strings, html[data-strings="hidden"] #strings-live.
 .voice.idle .v-level, .voice.idle .v-hint, .voice.idle .v-time, .voice:has([data-record]) .v-level { display: none; }
 .voice .v-hint { margin: 8px 0 0; font-size: 11px; opacity: 0.85; }
 .voice .v-hint .v-link { min-width: 0; min-height: 0; padding: 2px 8px; font-size: 11px; }
+.voice .v-when { display: flex; flex-wrap: wrap; gap: 6px; }
+.voice .v-when > * { flex: 1 1 150px; width: auto; min-width: 0; }
+:root[data-theme="dark"] .voice input[type="datetime-local"] { background-color: #1d2228; color: #e6edf5; border-color: #12161b #2c333b #333b44 #2c333b; color-scheme: dark; }
+#s-v-lang { flex: 0 1 110px; min-width: 0; }
+#s-v-ask { min-width: 0; max-width: 100%; }
+#s-v-words { margin: 8px 0; }
+#s-v-words summary { cursor: pointer; }
+#s-v-words.off { opacity: 0.55; }
+.v-word label { flex: 0 0 120px; }
+.v-word input, .v-try input { flex: 1; min-width: 0; }
+#s-v-means { min-height: 1.4em; }
 .voice select, .voice audio { width: 100%; }
 .voice audio { display: block; margin-bottom: 10px; height: 40px; }
 #viewer.player video { width: 100%; height: 100%; object-fit: contain; }

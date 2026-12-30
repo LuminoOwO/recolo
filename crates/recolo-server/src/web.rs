@@ -312,6 +312,50 @@ impl Server {
     }
 
     /// The device name behind the request's token (header or cookie), if any.
+    /// `POST /api/note`: a note from a voice assistant or an automation, into a board's tray.
+    /// JSON `{"text": "…", "title": "…", "board": "…"}`, a form with the same fields, or just the text.
+    fn note(&self, req: &mut Request) -> Result<Reply, Reply> {
+        let token = Self::header(req, "Authorization").and_then(|v| v.strip_prefix("Bearer ")).map(|t| t.trim().to_string()).unwrap_or_default();
+        if self.tokens.check_note(&token).is_none() {
+            // Slow down guessing.
+            std::thread::sleep(Duration::from_millis(600));
+            return Err(error(401, "Send a token as \"Authorization: Bearer …\" (recolo-server token add <name> --notes-only)"));
+        }
+        let kind = Self::header(req, "Content-Type").unwrap_or_default().to_ascii_lowercase();
+        let body = Self::body_max(req, 1 << 20)?;
+        let args: BTreeMap<String, String> = if kind.starts_with("application/json") {
+            let v: BTreeMap<String, Value> = serde_json::from_slice(&body).map_err(|e| error(400, &format!("bad JSON: {e}")))?;
+            v.into_iter().filter_map(|(k, v)| Some((k, v.as_str()?.to_string()))).collect()
+        } else {
+            let text = String::from_utf8(body).map_err(|_| error(400, "the text isn't UTF-8"))?;
+            if kind.starts_with("application/x-www-form-urlencoded") {
+                text.split('&').filter_map(|kv| kv.split_once('=')).map(|(k, v)| (percent_decode(&k.replace('+', " ")), percent_decode(&v.replace('+', " ")))).collect()
+            } else {
+                BTreeMap::from([("text".to_string(), text)])
+            }
+        };
+        let get = |k: &str| args.get(k).map(|v| v.trim()).unwrap_or("");
+        if get("text").is_empty() && get("title").is_empty() {
+            return Err(error(400, "What should the note say? (text)"));
+        }
+        if get("text").chars().count() + get("title").chars().count() > 20_000 {
+            return Err(error(413, "That's too long for a note"));
+        }
+        let core = |e: recolo_core::Error| error(400, &e.to_string());
+        let list = self.store.list().map_err(core)?;
+        let want = get("board");
+        let board = if want.is_empty() {
+            self.store.resolve(None).map_err(core)?
+        } else {
+            list.iter().find(|b| b.id == want).or_else(|| list.iter().find(|b| b.name.to_lowercase() == want.to_lowercase())).map(|b| b.id.clone()).ok_or_else(|| error(404, "There is no such board"))?
+        };
+        let pin = recolo_core::NewPin { kind: Some(recolo_core::Kind::Note), title: get("title").into(), text: get("text").into(), ..Default::default() };
+        let id = ops::add_pin(&self.store, &board, pin, "voice").map_err(core)?.pin.map(|p| p.id).unwrap_or_default();
+        ops::update_pin(&self.store, &board, &id, recolo_core::PinPatch { inbox: Some(true), ..Default::default() }).map_err(core)?;
+        self.changed(&board);
+        Ok(json_reply(200, &json!({"ok": true, "said": "Noted."})))
+    }
+
     fn device(&self, req: &Request) -> Option<String> {
         let bearer = Self::header(req, "Authorization").and_then(|v| v.strip_prefix("Bearer ")).map(str::trim);
         let cookie = Self::header(req, "Cookie")
@@ -714,6 +758,11 @@ impl Server {
             }
             (Method::Post, ["logout"]) => {
                 let _ = req.respond(json_reply(200, &json!({})).with_header(header("Set-Cookie", "pb_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0")));
+                return;
+            }
+            (Method::Post, ["note"]) => {
+                let r = self.note(&mut req).unwrap_or_else(|r| r);
+                let _ = req.respond(r);
                 return;
             }
             _ => {}

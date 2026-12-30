@@ -4,6 +4,22 @@ Versions: a release with bug fixes only raises the last number (0.2.0 → 0.2.1)
 bigger changes raise the middle one (0.2.x → 0.3.0). Each version's section here becomes the
 text of its GitHub release.
 
+## [0.22.0] - 2026-12-30
+
+### Added
+- **Voice commands:** "Remind me tomorrow at 8 to water the plants", "Wake me at 6:30", "Make a list of tent, torch and
+  rope", "Add milk to shopping" (a note, folder or board of that name), "Open holidays", "Search for pancakes". The
+  window shows what was understood, so it can be corrected first.
+- **Settings → Voice:** when to ask where it goes, the language, and the words for each command (for other languages or
+  your own way of saying it), with a line to try a sentence.
+- **Android:** a "Voice note" tile for the quick settings; Recolo can be the phone's assistant (Android settings →
+  Default apps → Digital assistant app); assistants that hand notes to a notes app can use Recolo.
+- **Siri, Home Assistant and others:** your server takes notes at `/api/note`, with tokens that can do nothing else
+  (Settings → Server, or `recolo-server token add <name> --notes-only`). How-to: `docs/voice.md`.
+
+The note address needs the server on this version. Before going back to an older server, remove notes-only tokens: older
+versions don't know the limit and would treat them as ordinary ones.
+
 ## [0.21.0] - 2026-12-30
 
 ### Added

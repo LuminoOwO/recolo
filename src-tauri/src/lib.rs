@@ -479,6 +479,9 @@ struct Shared {
     /// Spoken (VoiceActivity.kt), not shared.
     #[serde(default)]
     voice: bool,
+    /// When it was said (ms).
+    #[serde(default)]
+    at: u64,
 }
 #[derive(Serialize, serde::Deserialize)]
 struct SharedFile {

@@ -38,7 +38,7 @@ impl Server {
             .tokens
             .list()
             .iter()
-            .map(|t| json!({"name": t.name, "created": t.created, "last_used": t.last_used, "admin": t.admin, "me": t.name == device}))
+            .map(|t| json!({"name": t.name, "created": t.created, "last_used": t.last_used, "admin": t.admin, "notes_only": t.notes_only, "me": t.name == device}))
             .collect();
         let ai: Vec<Value> = self
             .oauth
@@ -73,7 +73,8 @@ impl Server {
                 if name.chars().count() > 60 || name.chars().any(char::is_control) {
                     return Err(bad("choose a shorter, plain name".into()));
                 }
-                let token = self.tokens.add(&name).map_err(bad)?;
+                let notes_only = args.get("notes_only").and_then(Value::as_bool).unwrap_or(false);
+                let token = if notes_only { self.tokens.add_notes_only(&name) } else { self.tokens.add(&name) }.map_err(bad)?;
                 json!({"name": name, "token": token})
             }
             "remove-device" => {

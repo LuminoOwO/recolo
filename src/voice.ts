@@ -7,6 +7,9 @@ import { api, inTauri } from "./api";
 import type { Board, BoardSummary } from "./types";
 import { icons } from "./icons";
 import { esc, h } from "./ui";
+import { voiceLang, type Meant } from "./commands";
+import { REPEATS } from "./remind";
+import type { Repeat } from "./types";
 
 export interface Spoken {
   text?: string;
@@ -100,7 +103,7 @@ export function listen(record = false): Promise<Spoken | null> {
     if (Speech) {
       const r = new Speech();
       let text = "";
-      r.lang = navigator.language;
+      r.lang = voiceLang();
       r.continuous = true;
       r.interimResults = true;
       r.addEventListener("result", (e) => {
@@ -165,25 +168,41 @@ export function listen(record = false): Promise<Spoken | null> {
   });
 }
 
+const TITLES: Record<Meant["what"], string> = { note: "What you said", remind: "Remind me of", alarm: "Alarm: what for? (can stay empty)", list: "New checklist, one thing per line", add: "Add, one thing per line", open: "What you said", search: "What you said" };
+
 export type Answer =
   /** Put it there; `folder`: into this one. */
-  | { what: "place"; board: string; folder?: string; text?: string }
+  | { what: "place"; board: string; folder?: string; note?: string; text?: string; at?: string; repeat?: Repeat }
   /** Into that board's tray. */
-  | { what: "later"; board: string; text?: string }
+  | { what: "later"; board: string; text?: string; at?: string; repeat?: Repeat }
   | { what: "drop" };
 
 /** "Where should it go?" for something spoken. Closing the window means "later": nothing gets lost. */
-export function askPlace(it: Spoken, boards: BoardSummary[], here: string, more: number): Promise<Answer> {
+/** What was understood, for the window to start with. `board`, `folder`, `note`: the place that was named. */
+export interface Guess {
+  meant: Meant;
+  board: string;
+  folder?: string;
+  /** Goes into this note, as new lines. */
+  note?: { id: string; title: string };
+  /** A place was named that doesn't exist. */
+  missing?: string;
+}
+
+export function askPlace(it: Spoken, boards: BoardSummary[], here: string, more: number, g?: Guess): Promise<Answer> {
   return new Promise((resolve) => {
+    const timed = g?.meant.what === "remind" || g?.meant.what === "alarm";
     const url = it.audio ? URL.createObjectURL(it.audio) : "";
     // Sub-boards after their board, indented.
     const kids = (of: string | undefined, depth: number): string =>
       boards
         .filter((b) => (of ? b.sub_of === of : !b.sub_of || !boards.some((x) => x.id === b.sub_of)))
-        .map((b) => `<option value="${esc(b.id)}" ${b.id === here ? "selected" : ""}>${"\u2003".repeat(depth)}${esc(b.name)}${b.id === here ? " (open now)" : ""}</option>${depth < 6 ? kids(b.id, depth + 1) : ""}`)
+        .map((b) => `<option value="${esc(b.id)}" ${b.id === (g?.board ?? here) ? "selected" : ""}>${"\u2003".repeat(depth)}${esc(b.name)}${b.id === here ? " (open now)" : ""}</option>${depth < 6 ? kids(b.id, depth + 1) : ""}`)
         .join("");
     const { win, gone } = box("Where should it go?", `
-      ${it.audio ? `<audio controls src="${esc(url)}"></audio>` : `<div class="field"><label for="v-text">What you said</label><textarea id="v-text" rows="4">${esc(it.text)}</textarea></div>`}
+      ${it.audio ? `<audio controls src="${esc(url)}"></audio>` : `<div class="field"><label for="v-text">${TITLES[g?.meant.what ?? "note"]}</label><textarea id="v-text" rows="4">${esc(it.text)}</textarea></div>`}
+      ${timed ? `<div class="field"><label for="v-at">When</label><div class="v-when"><input type="datetime-local" id="v-at" value="${esc(g!.meant.remind?.at ?? "")}"/><select id="v-repeat" aria-label="How often">${REPEATS.map(([id, name]) => `<option value="${id}" ${id === (g!.meant.remind?.repeat ?? "once") ? "selected" : ""}>${name}</option>`).join("")}</select></div></div>` : ""}
+      ${g?.missing ? `<p class="v-hint">There's no board, folder or note called "${esc(g.missing)}".</p>` : ""}
       <div class="field"><label for="v-board">Board</label><select id="v-board">${kids(undefined, 0)}</select></div>
       <div class="field"><label for="v-folder">Place</label><select id="v-folder"></select></div>
       ${more ? `<p class="v-hint">${more} more after this one.</p>` : ""}
@@ -193,9 +212,10 @@ export function askPlace(it: Spoken, boards: BoardSummary[], here: string, more:
     const done = (what: Answer["what"]) => {
       gone();
       if (url) URL.revokeObjectURL(url);
-      const said = text ? { text: text.value.trim() } : {};
-      if (what === "drop" || (text && !text.value.trim())) return resolve({ what: "drop" });
-      resolve(what === "place" ? { what, board: board.value, folder: folder.value || undefined, ...said } : { what: "later", board: board.value, ...said });
+      const at = win.querySelector<HTMLInputElement>("#v-at")?.value.slice(0, 16);
+      const said = { ...(text && { text: text.value.trim() }), ...(at && { at, repeat: win.querySelector<HTMLSelectElement>("#v-repeat")!.value as Repeat }) };
+      if (what === "drop" || (text && !text.value.trim() && !at)) return resolve({ what: "drop" });
+      resolve(what === "place" ? { what, board: board.value, ...(folder.value.startsWith("note:") ? { note: folder.value.slice(5) } : { folder: folder.value || undefined }), ...said } : { what: "later", board: board.value, ...said });
     };
     let asked = 0;
     const folders = async () => {
@@ -205,6 +225,9 @@ export function askPlace(it: Spoken, boards: BoardSummary[], here: string, more:
       if (mine !== asked || !b) return;
       const list = b.pins.filter((p) => p.kind === "folder" && !p.inbox).sort((x, y) => (x.title ?? "").localeCompare(y.title ?? ""));
       folder.insertAdjacentHTML("beforeend", list.map((f) => `<option value="${esc(f.id)}">In ${esc(f.title || "a folder without a name")}</option>`).join(""));
+      if (board.value !== g?.board) return;
+      if (g.note) folder.insertAdjacentHTML("afterbegin", `<option value="note:${esc(g.note.id)}">On the note ${esc(g.note.title)}</option>`);
+      if (g.note || g.folder) folder.value = g.note ? `note:${g.note.id}` : g.folder!;
     };
     board.addEventListener("change", folders);
     folders();
@@ -222,15 +245,20 @@ export function askPlace(it: Spoken, boards: BoardSummary[], here: string, more:
 
 // ---------- texts not answered yet (Recolo closed while asking): asked again next time ----------
 const KEY = "pb.voice";
-export function waiting(): string[] {
+export interface Waiting {
+  text: string;
+  /** When it was said (ms): "in 10 minutes" counts from then. */
+  at: number;
+}
+export function waiting(): Waiting[] {
   try {
     const v = JSON.parse(localStorage.getItem(KEY) ?? "[]");
-    return Array.isArray(v) ? v.filter((x) => typeof x === "string") : [];
+    return Array.isArray(v) ? v.map((x) => (typeof x === "string" ? { text: x, at: Date.now() } : x)).filter((x) => typeof x?.text === "string") : [];
   } catch {
     return [];
   }
 }
-export function keepWaiting(list: string[]) {
+export function keepWaiting(list: Waiting[]) {
   try {
     if (list.length) localStorage.setItem(KEY, JSON.stringify(list));
     else localStorage.removeItem(KEY);

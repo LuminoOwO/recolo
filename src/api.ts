@@ -39,7 +39,7 @@ export interface ServerInfo {
   admin: boolean;
   device: string;
   version: string;
-  devices?: { name: string; created: number; last_used: number; admin: boolean; me: boolean }[];
+  devices?: { name: string; created: number; last_used: number; admin: boolean; notes_only?: boolean; me: boolean }[];
   ai?: { id: string; name: string; device: string; created: number; last_used: number }[];
   downloads?: { title: string; tag: string; files: number; checked: number; error: string } | null;
   boards?: number;
@@ -66,6 +66,8 @@ interface Android {
   textSize?(): number;
   /** Opens the system's speech window; what was said arrives like something shared (`voice`), with a "recolo-voice" event. */
   listen?(): void;
+  /** Which language it listens in ("": the device's), and the words (JSON list) that open Recolo at once. */
+  voice?(lang: string, now: string): void;
   /** Plays a YouTube video in a window over the board. */
   youtube?(id: string, start: number, title: string): void;
   /** Opens a file kept in a board in another app; says what's wrong if that can't be done. */

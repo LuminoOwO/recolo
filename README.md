@@ -37,7 +37,7 @@ they never mess up your layout.
   `Home`/`Ctrl+0` show everything, `F` zoom to the selection, `Esc` close/cancel. `?` (or right-click the cork) lists them all.
 - **Subpins:** `M` (or "Add a subpin" in a pin's menu) sticks a small pin to a card; it moves and goes along with it. Drag it off to make it a pin of its own.
 - **Reminders:** `R` (or "Remind me…" in a pin's menu) sets one, once or repeating; + → Alarm… makes an alarm clock. Android notifies you even when Recolo is closed; on a computer it has to be running.
-- **Voice notes:** `V` (or + → Voice note…), speak, then say where it goes. Android and browsers with a speech service turn it into text, the computer apps keep the recording. On Android also by holding the app's icon.
+- **Voice notes:** `V` (or + → Voice note…), speak, then say where it goes. Android and browsers with a speech service turn it into text, the computer apps keep the recording. On Android also by holding the app's icon. It understands "remind me tomorrow at 8 to…", "add milk to shopping" and more, and works with voice assistants: [docs/voice.md](docs/voice.md).
 - **Boards:** the Boards button switches, makes, renames and deletes boards.
 
 ## The `recolo` command

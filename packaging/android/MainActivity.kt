@@ -130,6 +130,11 @@ class Page(private val activity: MainActivity) : Reminders.Page(activity) {
   /** The text size set in Android's settings (1.0: normal). */
   @JavascriptInterface fun textSize(): Float = activity.resources.configuration.fontScale
 
+  /** The language to listen in and the words that can't wait, for when the page isn't there (VoiceActivity). */
+  @JavascriptInterface fun voice(lang: String, now: String) {
+    VoiceActivity.prefs(activity).edit().putString("lang", lang).putString("now", now).apply()
+  }
+
   /** Opens the system's speech window (VoiceActivity); what was said waits in the share inbox. */
   @JavascriptInterface fun listen() {
     activity.runOnUiThread {

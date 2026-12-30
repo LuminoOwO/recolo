@@ -2,9 +2,11 @@
 // videos the app can't play with ffmpeg (plus the cache of those conversions).
 
 import { cutsOff } from "./youtube";
-import { android, api, onServer, onSyncStatus, serverDevice, serverLogout, type CacheInfo, type Settings, type ServerInfo, type SyncStatus } from "./api";
+import { android, api, inTauri, onServer, onSyncStatus, serverDevice, serverLogout, type CacheInfo, type Settings, type ServerInfo, type SyncStatus } from "./api";
 import { esc, h, toast } from "./ui";
 import { GRID_SIZES, loadGrid, saveGrid } from "./grid";
+import { loadVoice, saveVoice, understand, voiceLang, WORDS, type Meant, type VoicePrefs, type WordKey } from "./commands";
+import { REPEATS, when } from "./remind";
 import { COMMANDS, addKey, anyChanged, commandFor, isChanged, isReserved, keysOf, pressed, removeKey, resetKeys, showKey } from "./keys";
 
 const size = (b: number) => (b >= 1024 ** 3 ? `${(b / 1024 ** 3).toFixed(1)} GB` : `${Math.round(b / 1024 ** 2)} MB`);
@@ -138,7 +140,7 @@ async function adminSection(box: HTMLElement) {
     m.classList.toggle("set-err", bad);
   };
   // `fresh`: a token just made, shown until the section is drawn again.
-  const render = (fresh?: { name: string; token: string }) => {
+  const render = (fresh?: { name: string; token: string; notes_only?: boolean }) => {
     if (!info.admin) {
       box.innerHTML = `<p class="set-hint">Devices, tokens and limits can be managed here once this device is an admin. Only the
         server itself can make it one:</p><p class="set-cur"><code>recolo-server token admin "${esc(info.device)}"</code></p>
@@ -150,12 +152,13 @@ async function adminSection(box: HTMLElement) {
     box.innerHTML = `
       <p class="set-cur">Recolo ${esc(info.version)}, ${info.boards} board${info.boards === 1 ? "" : "s"}, ${size(info.bytes!)}${info.download_bytes ? ` (and ${size(info.download_bytes)} of apps to download)` : ""}</p>
       <h4>Devices</h4>
-      ${info.devices!.map((t) => `<div class="field-row adm-row" data-name="${esc(t.name)}"><span class="adm-what"><b>${esc(t.name)}</b>${t.me ? " (this device)" : ""}${t.admin ? ` <small class="adm-tag">admin</small>` : ""}<small>last used: ${when(t.last_used)}</small></span>${t.admin ? "" : `<button data-rm="remove-device">Remove</button>`}</div>`).join("")}
+      ${info.devices!.map((t) => `<div class="field-row adm-row" data-name="${esc(t.name)}"><span class="adm-what"><b>${esc(t.name)}</b>${t.me ? " (this device)" : ""}${t.admin ? ` <small class="adm-tag">admin</small>` : t.notes_only ? ` <small class="adm-tag">only hands in notes</small>` : ""}<small>last used: ${when(t.last_used)}</small></span>${t.admin ? "" : `<button data-rm="remove-device">Remove</button>`}</div>`).join("")}
       ${fresh
-        ? `<div class="adm-fresh" role="status"><p>Token for <b>${esc(fresh.name)}</b>. It's shown only now: enter it on that device.</p>
+        ? `<div class="adm-fresh" role="status"><p>Token for <b>${esc(fresh.name)}</b>. It's shown only now: enter it ${fresh.notes_only ? "in the assistant or automation" : "on that device"}.</p>
             <div class="field-row"><input id="s-adm-token" readonly value="${esc(fresh.token)}" aria-label="Token"/><button id="s-adm-copy">Copy</button></div></div>`
         : ""}
       <div class="field-row adm-add"><input id="s-adm-name" maxlength="60" placeholder="Name of a new device" aria-label="Name of a new device" autocomplete="off" spellcheck="false"/><button id="s-adm-add">Make a token</button></div>
+      <div class="field-row"><input type="checkbox" id="s-adm-notes"/><label for="s-adm-notes">It may only hand in notes (for voice assistants and automations, see <code>docs/voice.md</code>)</label></div>
       <h4>AI apps</h4>
       ${info.ai!.map((g) => `<div class="field-row adm-row" data-id="${esc(g.id)}"><span class="adm-what"><b>${esc(g.name)}</b><small>approved on ${esc(g.device)}, last used: ${when(g.last_used)}</small></span><button data-rm="remove-ai">Disconnect</button></div>`).join("") || `<p class="set-hint">None connected.</p>`}
       <h4>Files</h4>
@@ -168,7 +171,7 @@ async function adminSection(box: HTMLElement) {
       try {
         const r = await api.serverDo<{ name: string; token: string }>(action, args);
         info = await api.serverInfo();
-        render(action === "add-device" ? r : undefined);
+        render(action === "add-device" ? { ...r, notes_only: !!args.notes_only } : undefined);
         say(done);
         return true;
       } catch (e) {
@@ -194,7 +197,7 @@ async function adminSection(box: HTMLElement) {
     });
     const name = box.querySelector<HTMLInputElement>("#s-adm-name")!;
     const add = async () => {
-      if (await act("add-device", { name: name.value }, "")) box.querySelector<HTMLInputElement>("#s-adm-token")!.select();
+      if (await act("add-device", { name: name.value, notes_only: box.querySelector<HTMLInputElement>("#s-adm-notes")!.checked }, "")) box.querySelector<HTMLInputElement>("#s-adm-token")!.select();
     };
     box.querySelector("#s-adm-add")!.addEventListener("click", add);
     name.addEventListener("keydown", (e) => {
@@ -254,6 +257,52 @@ function bindGrid(win: HTMLElement) {
     tube: win.querySelector<HTMLInputElement>("#s-tube")!.checked,
   });
   win.querySelectorAll("#s-hold, #s-fade, #s-previews, #s-tube, #s-pin-snap, #s-grid, #s-grid-size").forEach((el) => el.addEventListener("change", () => saveGrid(read())));
+}
+
+/** "Voice": what spoken notes may do (this device; takes effect right away). */
+function voiceFieldset(): string {
+  const v = loadVoice();
+  const ask: [VoicePrefs["ask"], string][] = [["always", "Always ask where it goes"], ["unclear", "Ask only when I didn't say it"], ["never", "Never ask (unclear ones wait in the tray)"]];
+  return `<fieldset data-tab="Voice" data-find="speech microphone speak assistant commands language words">
+        <legend>Voice notes</legend>
+        <div class="field-row"><label for="s-v-ask">After speaking</label>
+          <select id="s-v-ask">${ask.map(([id, name]) => `<option value="${id}" ${id === v.ask ? "selected" : ""}>${name}</option>`).join("")}</select></div>
+        <div class="field-row"><label for="s-v-lang">Language</label><input id="s-v-lang" value="${esc(v.lang)}" placeholder="${esc(navigator.language)}" maxlength="20" autocomplete="off" spellcheck="false"/><span id="s-v-lang-is"></span></div>
+        <div class="field-row"><input type="checkbox" id="s-v-cmd" ${v.commands ? "checked" : ""}/><label for="s-v-cmd">Understand commands, like "remind me tomorrow at 8 to water the plants" or "add milk to shopping"</label></div>
+        ${android ? `<p class="set-hint">Hold Recolo's icon for "Voice note", or add its tile to the quick settings. Recolo can also be the phone's assistant: Android settings → Apps → Default apps → Digital assistant app.</p>` : inTauri ? `<p class="set-hint">This app can't turn speech into text, so voice notes are kept as sound here. Commands work on phones and in browsers that can.</p>` : ""}
+        <details id="s-v-words"><summary>The words for commands</summary>
+          <p class="set-hint">For other languages, or your own way of saying it. Commas between them; empty: the standard ones.</p>
+          ${(Object.keys(WORDS) as WordKey[]).map((k) => `<div class="field-row v-word"><label for="s-v-${k}">${esc(WORDS[k][0])}</label><input id="s-v-${k}" data-word="${k}" value="${esc(v.words[k] === WORDS[k][1] ? "" : v.words[k])}" placeholder="${esc(WORDS[k][1])}" autocomplete="off" spellcheck="false"/></div>`).join("")}
+        </details>
+        <div class="field-row v-try"><label for="s-v-try">Try it</label><input id="s-v-try" placeholder="remind me on Friday at 6 pm to call Sam" autocomplete="off"/></div>
+        <p class="set-hint" id="s-v-means" role="status"></p>
+      </fieldset>`;
+}
+function bindVoice(win: HTMLElement) {
+  const get = <T extends HTMLElement>(id: string) => win.querySelector<T>(`#${id}`)!;
+  const words = [...win.querySelectorAll<HTMLInputElement>("[data-word]")];
+  const read = (): VoicePrefs => ({
+    commands: get<HTMLInputElement>("s-v-cmd").checked,
+    ask: get<HTMLSelectElement>("s-v-ask").value as VoicePrefs["ask"],
+    lang: get<HTMLInputElement>("s-v-lang").value.trim(),
+    words: Object.fromEntries(words.map((i) => [i.dataset.word, i.value.trim() || WORDS[i.dataset.word as WordKey][1]])) as VoicePrefs["words"],
+  });
+  const names: Record<Meant["what"], string> = { note: "A note", remind: "A reminder", alarm: "An alarm", list: "A checklist", add: "Added", open: "Opens", search: "Searches for" };
+  const show = () => {
+    const v = read(), said = get<HTMLInputElement>("s-v-try").value.trim();
+    const lang = voiceLang(v), wrong = v.lang && lang === "en" && !/^en\b/i.test(v.lang);
+    let name = "";
+    try {
+      name = new Intl.DisplayNames(["en"], { type: "language" }).of(lang) ?? "";
+    } catch {}
+    get("s-v-lang-is").textContent = wrong ? "Not a language code (en, fr, pt-BR…)" : name;
+    get("s-v-words").classList.toggle("off", !v.commands);
+    const m = said ? understand(said, v) : null;
+    get("s-v-means").textContent = !m ? "" : [names[m.what], m.what === "open" ? "" : `"${m.text.replace(/\n/g, ", ")}"`, m.target && `${m.what === "add" ? "to " : ""}"${m.target}"`, m.remind && `${when(m.remind.at)}${m.remind.repeat ? ` (${REPEATS.find(([id]) => id === m.remind!.repeat)![1].toLowerCase()})` : ""}`].filter((x) => x && x !== '""').join(" ");
+  };
+  win.querySelectorAll("#s-v-cmd, #s-v-ask, #s-v-lang, [data-word]").forEach((el) => el.addEventListener("input", () => (saveVoice(read()), show())));
+  get("s-v-try").addEventListener("input", show);
+  show();
 }
 
 let lastTab = "Board";
@@ -420,6 +469,7 @@ function serverSettings() {
       <div class="title-bar-controls"><button aria-label="Close" data-x></button></div></div>
     <div class="window-body has-space">
       ${gridFieldset()}
+      ${voiceFieldset()}
       ${keysFieldset()}
       <fieldset data-tab="Server" data-find="account apps download android token">
         <legend>Recolo on your server</legend>
@@ -445,6 +495,7 @@ function serverSettings() {
   };
   win.querySelectorAll("[data-x]").forEach((b) => b.addEventListener("click", close));
   bindGrid(win);
+  bindVoice(win);
   adminSection(win.querySelector<HTMLElement>("#s-admin")!);
   addTabs(win);
   const unbind = bindKeys(win);
@@ -481,6 +532,7 @@ export async function openSettings(onSaved: (s: Settings) => void, tab?: string)
       <div class="title-bar-controls"><button aria-label="Close" data-x></button></div></div>
     <div class="window-body has-space">
       ${gridFieldset()}
+      ${voiceFieldset()}
       ${keysFieldset()}
       <fieldset data-tab="Sync" data-find="token address connect devices">
         <legend>Sync with your server</legend>
@@ -533,6 +585,7 @@ export async function openSettings(onSaved: (s: Settings) => void, tab?: string)
   const unwatch = syncSection($("s-sync"), syncSt);
   if (syncSt.state !== "off") adminSection($("s-admin"));
   bindGrid(win);
+  bindVoice(win);
   if (android) {
     // Phones play what phones record, there's no ffmpeg to run, and apps keep their files in one place.
     win.querySelector("fieldset[data-tab=Storage]")!.remove();

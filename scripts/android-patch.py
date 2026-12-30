@@ -19,7 +19,7 @@ shutil.copy(root / "packaging/android/MainActivity.kt", activity)
 for f in ("Reminders.kt", "Tube.kt", "VoiceActivity.kt"):
     shutil.copy(root / "packaging/android" / f, activity.parent)
 (main / "res/drawable").mkdir(parents=True, exist_ok=True)
-for f in ("ic_reminder.xml", "ic_voice.xml"):
+for f in ("ic_reminder.xml", "ic_voice.xml", "ic_mic.xml"):
     shutil.copy(root / "packaging/android" / f, main / "res/drawable")
 (main / "res/xml").mkdir(parents=True, exist_ok=True)
 shutil.copy(root / "packaging/android/shortcuts.xml", main / "res/xml")
@@ -76,7 +76,26 @@ if "POST_NOTIFICATIONS" not in xml:
     xml = xml[:end] + RECEIVERS + xml[end:]
 VOICE = """
         <activity android:name=".VoiceActivity" android:exported="false" android:excludeFromRecents="true"
-            android:taskAffinity="" android:theme="@android:style/Theme.Translucent.NoTitleBar" />"""
+            android:taskAffinity="" android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <!-- Other apps may start it: as the phone's assistant, and to hand in a note. -->
+        <activity-alias android:name=".Assistant" android:targetActivity=".VoiceActivity" android:exported="true" android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.intent.action.ASSIST" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="com.google.android.gms.actions.CREATE_NOTE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.VOICE" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity-alias>
+        <service android:name=".VoiceTile" android:exported="true" android:icon="@drawable/ic_mic" android:label="@string/voice_note"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>"""
 if ".VoiceActivity" not in xml:
     end = xml.index("</activity>")
     xml = (xml[:end] + '    <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />\n        </activity>'

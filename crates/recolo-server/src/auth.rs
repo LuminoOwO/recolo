@@ -19,6 +19,10 @@ pub struct Token {
     /// May look after the server from its settings (see admin.rs). Set on the server only.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub admin: bool,
+    /// May only hand in notes (`POST /api/note`): for voice assistants and automations, whose
+    /// makers get to see the token.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub notes_only: bool,
 }
 
 pub struct Tokens {
@@ -88,6 +92,15 @@ impl Tokens {
 
     /// Makes a token for `name` and returns it (shown once; only its hash is kept).
     pub fn add(&self, name: &str) -> Result<String, String> {
+        self.make(name, false)
+    }
+
+    /// A token that can hand in notes and nothing else.
+    pub fn add_notes_only(&self, name: &str) -> Result<String, String> {
+        self.make(name, true)
+    }
+
+    fn make(&self, name: &str, notes_only: bool) -> Result<String, String> {
         let name = name.trim();
         if name.is_empty() {
             return Err("give the token a name, e.g. the device it's for".into());
@@ -98,7 +111,7 @@ impl Tokens {
             return Err(format!("there is already a token called '{name}' (remove it first)"));
         }
         let token = new_token().map_err(|e| format!("no random numbers: {e}"))?;
-        list.push(Token { name: name.into(), hash: hash(&token), created: recolo_core::now_ms(), last_used: 0, admin: false });
+        list.push(Token { name: name.into(), hash: hash(&token), created: recolo_core::now_ms(), last_used: 0, admin: false, notes_only });
         self.save(&list)?;
         Ok(token)
     }
@@ -119,6 +132,9 @@ impl Tokens {
         self.reload_if_changed();
         let mut list = self.list.lock().unwrap();
         let t = list.iter_mut().find(|t| t.name.eq_ignore_ascii_case(name.trim())).ok_or(format!("no token called '{}'", name.trim()))?;
+        if on && t.notes_only {
+            return Err(format!("the token '{}' can only hand in notes", t.name));
+        }
         t.admin = on;
         self.save(&list)
     }
@@ -134,14 +150,24 @@ impl Tokens {
     }
 
     /// The name of the device this token belongs to, if it's valid (and notes when it was used).
+    /// Tokens that can only hand in notes don't count: whatever asks here gives full access.
     pub fn check(&self, token: &str) -> Option<String> {
+        self.find(token, false)
+    }
+
+    /// The same for handing in a note: every token may.
+    pub fn check_note(&self, token: &str) -> Option<String> {
+        self.find(token, true)
+    }
+
+    fn find(&self, token: &str, for_note: bool) -> Option<String> {
         if token.trim().is_empty() {
             return None;
         }
         let h = hash(token);
         self.reload_if_changed();
         let mut list = self.list.lock().unwrap();
-        let t = list.iter_mut().find(|t| t.hash == h)?;
+        let t = list.iter_mut().find(|t| t.hash == h && (for_note || !t.notes_only))?;
         let name = t.name.clone();
         let now = recolo_core::now_ms();
         // Saving on every request would be wasteful; once an hour is enough for "last used".
