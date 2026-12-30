@@ -68,6 +68,8 @@ html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: non
 body { text-rendering: geometricPrecision; font: var(--font); background: var(--cork); -webkit-tap-highlight-color: transparent; }
 button { font: var(--font); }
 :root[data-theme="dark"] button { color: var(--w7-el-c); }
+:root[data-theme="dark"] select { color: var(--w7-el-c); }
+:root[data-theme="dark"] option { background: #1d2228; color: #e6edf5; }
 :root[data-theme="dark"] .window-body,
 :root[data-theme="dark"] [role="menu"] { color: var(--w7-el-c); }
 :root[data-theme="dark"] input[type="text"],
@@ -536,6 +538,31 @@ html[data-strings="hidden"] #strings, html[data-strings="hidden"] #strings-live.
 .card.video .vid.nopic .play { top: auto; bottom: 8px; transform: translateX(-50%); z-index: 1; }
 .card.video .ttl, .card.video .sub { padding: 0 10px; }
 .card.video .ttl { margin-top: 6px; }
+/* Sounds: ▶, name, how far, time. */
+.card.audio { display: flex; align-items: center; gap: 10px; padding: 14px 12px 9px 10px; }
+.card.audio .play { flex: none; min-width: 0; min-height: 0; width: 36px; height: 36px; border-radius: 50%; padding: 0 0 0 3px; font-size: 14px; line-height: 1; }
+.card.audio .play:is(:hover, :focus, :active), .card.audio .play::before { border-radius: 50%; }
+.card.audio .play.playing { padding: 0; font-size: 11px; }
+.card.audio .a-body { flex: 1; min-width: 0; }
+.card.audio .a-bar { box-sizing: border-box; height: 15px; padding: 5px 0; margin: -1px 0; background: rgba(90, 110, 130, 0.3) content-box; }
+.card.audio.on .a-bar { cursor: pointer; }
+.card.audio .a-bar i { display: block; width: 0; height: 100%; background: #2f8ad8; }
+.card.audio .a-time { font-variant-numeric: tabular-nums; }
+.card.audio .a-time svg { width: 13px; height: 13px; display: block; }
+/* Voice notes: listening, and where it goes. */
+.voice .v-live { display: flex; align-items: flex-start; gap: 10px; }
+.voice .v-mic svg { width: 34px; height: 34px; display: block; }
+.voice .v-heard { flex: 1; min-width: 0; min-height: 40px; max-height: 40vh; overflow: auto; font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; }
+.voice .v-heard.bad { color: #b3261e; }
+:root[data-theme="dark"] .voice .v-heard.bad { color: #ff9d94; }
+.voice .v-time { font-variant-numeric: tabular-nums; opacity: 0.75; }
+.voice .v-level { height: 6px; margin: 8px 0; border-radius: 3px; background: rgba(90, 110, 130, 0.25); overflow: hidden; }
+.voice .v-level i { display: block; width: 0; height: 100%; background: #3fa34d; }
+.voice.idle .v-level, .voice.idle .v-hint, .voice.idle .v-time, .voice:has([data-record]) .v-level { display: none; }
+.voice .v-hint { margin: 8px 0 0; font-size: 11px; opacity: 0.85; }
+.voice .v-hint .v-link { min-width: 0; min-height: 0; padding: 2px 8px; font-size: 11px; }
+.voice select, .voice audio { width: 100%; }
+.voice audio { display: block; margin-bottom: 10px; height: 40px; }
 #viewer.player video { width: 100%; height: 100%; object-fit: contain; }
 #viewer.tube iframe { width: min(100%, calc((100vh - 86px) * 16 / 9)); aspect-ratio: 16 / 9; max-height: 100%; border: 0; background: #000; box-shadow: 0 8px 40px rgba(0, 0, 0, 0.6); }
 #viewer.tube .v-stage { position: relative; }

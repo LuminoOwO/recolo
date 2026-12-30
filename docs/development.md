@@ -200,4 +200,8 @@ Android signing: without the secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTOR
   video goes on in ordinary Chromium, whatever page it's in). So links open in the browser there by default, and the
   player offers to go on in the browser when it's cut off. On Android the player has a WebView of its own
   (`packaging/android/Tube.kt`): frames in the app's page could call `window.RecoloAndroid`.
+- Voice notes (`src/voice.ts`): CEF and WebView2 have `webkitSpeechRecognition` but no service behind it, so the
+  computer apps record WebM/Opus instead. Recordings carry their length in the file name, because MediaRecorder's files
+  don't say it. On Android `VoiceActivity.kt` starts the system's speech window (no microphone permission needed) and
+  leaves the text in the share inbox with `voice: true`; texts not answered yet are kept in localStorage `pb.voice`.
 - Notes and cards can't be resized yet.

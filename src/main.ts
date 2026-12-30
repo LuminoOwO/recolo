@@ -1,7 +1,7 @@
 import "7.css/dist/7.css";
 import "./style.css";
 import * as apiMod from "./api";
-import { android, api, assetUrlNow, init, inTauri, isVideoPath, onBoardChanged, onFileDrop, onVideoProgress, pinFileUrl, type Settings } from "./api";
+import { android, api, assetUrlNow, init, inTauri, isAudioPath, isVideoPath, onBoardChanged, onFileDrop, onVideoProgress, pinFileUrl, type Settings } from "./api";
 import { freeze, isAnimated, isGifSrc, isPaused, setPaused, unfreeze } from "./gif";
 import { smartSnap, SNAP_PX, type Guide } from "./snap";
 import { loadGrid, saveGrid } from "./grid";
@@ -13,6 +13,7 @@ import { icons } from "./icons";
 import { applyCork } from "./cork";
 import { openPlayer, openViewer, openTube } from "./viewer";
 import { youtube } from "./youtube";
+import { askPlace, keepWaiting, listen, waiting, type Spoken } from "./voice";
 import { askReminder, reload as reloadReminders, startReminders } from "./reminders";
 import { badge, due, next, rhythm, switched, when } from "./remind";
 import { closeDialog, closeMenu, confirmBox, dialog, esc, h, menu, toast } from "./ui";
@@ -386,6 +387,14 @@ const plainAsset = (a?: string) => (a ?? "").replace(/-[0-9a-f]{8}(\.\w+)$/, "$1
 const fileName = (p: Pin) => p.title || baseName(p.path) || plainAsset(p.asset);
 /** A file pin that's a video (pointed to or carried). */
 const isVideo = (p?: Pin) => !!p && p.kind === "file" && isVideoPath(p.path ?? p.asset);
+/** A file pin that's a sound (a voice note, music). */
+/** Our recordings carry their length in the name ("… (0m12s)"): the file itself doesn't say. */
+const soundName = (p: Pin) => {
+  const name = fileName(p).replace(/\.\w{2,4}$/, ""), m = name.match(/ \((\d+)m(\d\d)s\)$/);
+  return { name: m ? name.slice(0, m.index) : name, secs: m ? +m[1] * 60 + +m[2] : 0 };
+};
+const minSec = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s) % 60).padStart(2, "0")}`;
+const isAudio = (p?: Pin) => !!p && p.kind === "file" && isAudioPath(p.path ?? p.asset);
 /** Where a video plays from: the app serves files itself; in a browser, the board's copy. */
 const videoSrc = (p: Pin, transcodedCopy = false) => (p.asset && !inTauri ? assetUrlNow(S.board!.id, p.asset) : pinFileUrl(S.board!.id, p.id, transcodedCopy));
 /** The line under a file pin's name: its path, or that the board carries it. */
@@ -426,7 +435,7 @@ function subInner(p: Pin): string {
   const m = badges(p), ref = boardRef(p);
   const pic = p.asset && (p.kind === "image" || p.kind === "link") ? assetUrlNow(S.board!.id, p.asset) : p.kind === "image" ? p.url ?? "" : "";
   const icon = pic ? `<img class="sp-pic" src="${esc(pic)}" alt="" draggable="false" loading="lazy"/>`
-    : p.kind === "note" ? "" : `<span class="sp-icon">${ref ? icons.boards : isVideo(p) ? icons.video : p.kind === "link" ? icons.globe : icons[p.kind as "file"]}</span>`;
+    : p.kind === "note" ? "" : `<span class="sp-icon">${ref ? icons.boards : isVideo(p) ? icons.video : isAudio(p) ? icons.sound : p.kind === "link" ? icons.globe : icons[p.kind as "file"]}</span>`;
   const r = p.remind;
   const text = p.kind === "note" && !r?.clock ? `${p.title ? `<div class="ttl">${esc(p.title)}</div>` : ""}${p.text || !p.title ? `<div class="body">${noteBody(p)}</div>` : ""}`
     : `<div class="ttl" title="${esc(p.url ?? p.path ?? "")}">${r?.clock ? `${esc(r.at.slice(11).replace(/^0/, ""))} ${r.off ? "(off) " : ""}` : ""}${esc(p.kind === "file" || p.kind === "dir" ? fileName(p) : label(p))}</div>`;
@@ -461,6 +470,11 @@ function inner(p: Pin): string {
           <button class="play" data-play title="Play" aria-label="Play">▶</button>
           <div class="v-err"></div></div>
           <div class="ttl">${esc(fileName(p))}</div><div class="sub" title="${esc(fileSub(p))}">${esc(fileSub(p))}</div></div>`;
+      }
+      if (isAudio(p)) {
+        const { name, secs } = soundName(p);
+        return `${pushpin}${claude}<div class="card audio"><button class="play" data-listen title="Play" aria-label="Play">▶</button>
+          <div class="a-body"><div class="ttl" title="${esc(fileSub(p))}">${esc(name)}</div><div class="a-bar" data-seek><i></i></div><div class="sub a-time">${secs ? minSec(secs) : icons.sound}</div></div></div>`;
       }
       return tile(p, pushpin + claude);
     case "dir":
@@ -688,6 +702,8 @@ function render() {
   $("empty").hidden = vis.length > 0;
   const inbox = b.pins.filter((p) => p.inbox);
   $("b-tray").hidden = inbox.length === 0;
+  $("b-tray").title = "Pins waiting for a spot";
+  $("b-tray").querySelector("span")!.textContent = inbox.some((p) => p.by === "claude") ? "From Claude" : "Waiting";
   $("tray-count").textContent = String(inbox.length);
   if (trayOpen) renderTray();
 }
@@ -1209,6 +1225,7 @@ function setBoard(b: Board) {
   if (newBoard) {
     undoButtons();
     if (!keepTrail) trail = [];
+    if (sound.id && !sound.id.startsWith(`${b.id}/`)) stopSound();
     rendered.clear();
     pinsEl.innerHTML = "";
     S.selected.clear();
@@ -1589,6 +1606,7 @@ function onTrash(x: number, y: number): boolean {
 function kindIcon(p?: Pin): string {
   if (!p) return "";
   if (isVideo(p)) return icons.video;
+  if (isAudio(p)) return icons.sound;
   if (boardRef(p)) return icons.boards;
   if (p.remind?.clock) return icons.alarm;
   return ({ note: icons.note, link: icons.link, image: icons.image, file: icons.file, dir: icons.dir, folder: icons.dir } as Record<string, string>)[p.kind] ?? icons.note;
@@ -1737,10 +1755,52 @@ function openPin(id: string) {
   if (p.kind === "folder") return run(() => api.fold(S.board!.id, id, !p.folded));
   if (p.kind === "image") return viewPicture(id);
   if (isVideo(p)) return playVideo(id);
+  if (isAudio(p)) return playSound(id);
   if (boardRef(p)) return enterBoard(boardRef(p)!);
   if (grid.tube && youtube(p.url)) return playTube(id);
   openExternal(id);
 }
+
+// ---------- sounds: one plays at a time, shown on its card ----------
+const sound = { el: new Audio(), id: "" };
+function playSound(id: string) {
+  const p = byId(id), key = `${S.board!.id}/${id}`;
+  if (!p) return;
+  if (sound.id === key) return sound.el.paused ? void sound.el.play().catch(() => {}) : sound.el.pause();
+  stopSound();
+  sound.id = key;
+  sound.el.src = videoSrc(p);
+  sound.el.play().catch(() => {});
+}
+function stopSound() {
+  sound.el.pause();
+  sound.id = "";
+  showSound();
+}
+function showSound() {
+  pinsEl.querySelectorAll<HTMLElement>(".card.audio").forEach((card) => {
+    const on = sound.id === `${S.board?.id}/${(card.closest(CARD) as HTMLElement).dataset.id}`;
+    const btn = card.querySelector<HTMLElement>("[data-listen]")!, playing = on && !sound.el.paused;
+    if (!on && !card.classList.contains("on")) return;
+    card.classList.toggle("on", on);
+    btn.textContent = playing ? "❚❚" : "▶";
+    btn.classList.toggle("playing", playing);
+    btn.title = playing ? "Pause" : "Play";
+    btn.setAttribute("aria-label", btn.title);
+    const p = byId((card.closest(CARD) as HTMLElement).dataset.id!), secs = p ? soundName(p).secs : 0;
+    const at = sound.el.currentTime, all = Number.isFinite(sound.el.duration) ? sound.el.duration : Math.max(secs, at);
+    card.querySelector<HTMLElement>(".a-bar i")!.style.width = on && all ? `${(at / all) * 100}%` : "0";
+    card.querySelector<HTMLElement>(".a-time")!.innerHTML = on ? `${minSec(at)}${all ? ` / ${minSec(all)}` : ""}` : secs ? minSec(secs) : icons.sound;
+  });
+}
+["play", "pause", "timeupdate", "durationchange"].forEach((e) => sound.el.addEventListener(e, showSound));
+sound.el.addEventListener("ended", stopSound);
+sound.el.addEventListener("error", () => {
+  if (!sound.id) return;
+  const id = sound.id.split("/").pop()!;
+  stopSound();
+  toast("Can't play this sound here.", "error", { label: "Open in app", run: () => openExternal(id) });
+});
 
 /** A YouTube link's video, played over the board. */
 function playTube(id: string) {
@@ -1990,7 +2050,7 @@ function switchAlarm(id: string, on: boolean) {
 /** The + in the toolbar: what doesn't have a button of its own. */
 $("b-more").addEventListener("click", () => {
   const r = $("b-more").getBoundingClientRect();
-  menu(r.left, innerWidth <= 560 ? r.top - 86 : r.bottom + 4, [{ label: "Alarm…", icon: icons.alarm, hint: keyHint("remind"), run: () => addAlarm() }, { label: "Board…", icon: icons.boards, hint: keyHint("subboard"), run: () => pinBoard() }]);
+  menu(r.left, innerWidth <= 560 ? r.top - 124 : r.bottom + 4, [{ label: "Voice note…", icon: icons.mic, hint: keyHint("voice"), run: () => voiceNote() }, { label: "Alarm…", icon: icons.alarm, hint: keyHint("remind"), run: () => addAlarm() }, { label: "Board…", icon: icons.boards, hint: keyHint("subboard"), run: () => pinBoard() }]);
 });
 $("b-back").addEventListener("click", goBack);
 
@@ -2130,6 +2190,79 @@ async function goToPin(board: string, id: string) {
 }
 
 // ---------- things shared from other apps (Android) ----------
+/** A free spot near a point, so things that come one by one don't pile up. */
+function freeSpot(c: { x: number; y: number }): { x: number; y: number } {
+  const taken = S.board!.pins.filter((p) => !p.parent && !p.inbox && !hidden(p)).map(rect);
+  const w = 240, h = 120;
+  for (let i = 0; i < 30; i++) {
+    // Rows below and above the middle in turn: 0, +1, -1, +2, -2 ...
+    const row = Math.ceil(i / 2) * (i % 2 ? 1 : -1);
+    const box = { x: c.x - w / 2, y: c.y - h / 2 + row * (h + 20), w, h };
+    if (!taken.some((r) => overlap(box, { x: r.x - 10, y: r.y - 10, w: r.w + 20, h: r.h + 20 }) > 0)) return { x: box.x, y: box.y };
+  }
+  return { x: c.x - w / 2, y: c.y - h / 2 };
+}
+
+/** V: speak (on Android in the system's window), then say where the note goes. */
+async function voiceNote() {
+  closeMenu();
+  if (document.querySelector(".pb-dialog")) return;
+  if (android?.listen) return android.listen();
+  const it = await listen();
+  if (it) await placeSpoken(it, 0);
+}
+
+let placing = false;
+/** Texts spoken with Recolo closed, or not answered last time: one after the other. */
+async function placeWaiting() {
+  if (placing || !S.board) return;
+  placing = true;
+  try {
+    for (let list = waiting(); list.length; list = waiting()) {
+      // Another window is open: ask once it's closed.
+      while (document.querySelector(".pb-dialog, #viewer")) await new Promise((r) => setTimeout(r, 700));
+      if (!(await placeSpoken({ text: list[0] }, list.length - 1))) return;
+      keepWaiting(waiting().slice(1));
+    }
+  } finally {
+    placing = false;
+  }
+}
+
+/** Asks where it goes and puts it there; false if that didn't work. */
+async function placeSpoken(it: Spoken, more: number): Promise<boolean> {
+  await refreshBoards();
+  const a = await askPlace(it, S.boards, S.board!.id, more);
+  if (a.what === "drop") return true;
+  const later = a.what === "later", folder = later ? undefined : a.folder;
+  const put = async (board: string, at?: { x: number; y: number }) => {
+    const c = it.audio
+      ? await api.importFile(board, it.audio, at?.x ?? 0, at?.y ?? 0, folder)
+      : await api.addPin(board, { kind: "note", text: a.text, ...(folder ? { parent: folder } : at) });
+    return later ? api.updatePin(board, c.pin!.id, { inbox: true }) : c;
+  };
+  const name = S.boards.find((b) => b.id === a.board)?.name ?? "the board";
+  if (a.board === S.board!.id) {
+    const r = await run(() => put(a.board, freeSpot(centre())));
+    if (!r?.pin) return false;
+    if (later) toast("It waits in the tray.", "info", { label: "Show", run: () => toggleTray(true) });
+    else goToPin(a.board, r.pin.id);
+    return true;
+  }
+  try {
+    // Below everything on that board.
+    const there = (await api.openBoard(a.board)).pins.filter((p) => !p.parent && !p.inbox && !p.on);
+    const at = there.length ? { x: Math.min(...there.map((p) => p.x)), y: Math.max(...there.map((p) => p.y + (p.h ?? 200))) + 40 } : { x: 0, y: 0 };
+    const c = await put(a.board, at);
+    toast(later ? `It waits in the tray of "${name}".` : `Put on "${name}".`, "info", { label: "Show", run: () => goToPin(a.board, c.pin!.id) });
+    refreshBoards();
+    return true;
+  } catch (e) {
+    toast(String(e), "error");
+    return false;
+  }
+}
+
 async function takeShared() {
   let items: Shared[] = [];
   try {
@@ -2137,6 +2270,10 @@ async function takeShared() {
   } catch {
     return;
   }
+  const spoken = items.filter((it) => it.voice && it.text.trim()).map((it) => it.text.trim());
+  if (spoken.length) keepWaiting([...waiting(), ...spoken]);
+  items = items.filter((it) => !it.voice);
+  if (waiting().length) placeWaiting();
   if (!items.length || !S.board) return;
   // Exported boards become boards, the rest is pinned.
   const boardFiles = items.flatMap((it) => it.files.filter((f) => isBoardFile(f.name)));
@@ -2149,18 +2286,7 @@ async function takeShared() {
   }
   const board = S.board.id;
   const c = centre();
-  // A free spot near the middle, so shares (even ones that come one by one) don't pile up.
-  const spot = () => {
-    const taken = S.board!.pins.filter((p) => !p.parent && !p.inbox && !hidden(p)).map(rect);
-    const w = 240, h = 120;
-    for (let i = 0; i < 30; i++) {
-      // Rows below and above the middle in turn: 0, +1, -1, +2, -2 ...
-      const row = Math.ceil(i / 2) * (i % 2 ? 1 : -1);
-      const box = { x: c.x - w / 2, y: c.y - h / 2 + row * (h + 20), w, h };
-      if (!taken.some((r) => overlap(box, { x: r.x - 10, y: r.y - 10, w: r.w + 20, h: r.h + 20 }) > 0)) return { x: box.x, y: box.y };
-    }
-    return { x: c.x - w / 2, y: c.y - h / 2 };
-  };
+  const spot = () => freeSpot(c);
   await grouped(async () => {
     for (const it of items) {
       // Shared links often come as "Some title https://…".
@@ -2363,7 +2489,7 @@ let spaceDown = false;
 function interactive(t: EventTarget | null) {
   // Buttons on the board (Unfold, the string's Label / Cut bar, a folder's fold button) handle their own clicks.
   // (A checkbox's text on a subpin is most of that pin: it can be dragged by it; pointerup ticks it.)
-  return t instanceof Element && !t.closest(".subpin .check label") && !!t.closest("input, textarea, a, select, label, button, [contenteditable], [data-remind], video[controls]");
+  return t instanceof Element && !t.closest(".subpin .check label") && !!t.closest("input, textarea, a, select, label, button, [contenteditable], [data-remind], .audio.on [data-seek], video[controls]");
 }
 
 plane.addEventListener("pointerdown", (e) => {
@@ -3041,6 +3167,13 @@ pinsEl.addEventListener("click", (e) => {
   if (t.closest("[data-remind]")) remindPin(id);
   if (t.closest("[data-ext]")) openExternal(id);
   if (t.closest("[data-tube]")) playTube(id);
+  if (t.closest("[data-listen]")) playSound(id);
+  const seek = t.closest<HTMLElement>("[data-seek]");
+  const p = byId(id), long = Number.isFinite(sound.el.duration) ? sound.el.duration : p ? soundName(p).secs : 0;
+  if (seek && long && sound.id === `${S.board!.id}/${id}`) {
+    const r = seek.getBoundingClientRect();
+    sound.el.currentTime = (long * (e.clientX - r.left)) / r.width;
+  }
   if (t.closest("[data-save]")) saveCopy(id);
   if (t.closest("[data-convert]")) convertVideo(id, !!t.closest("[data-convert-play]"));
   if (t.closest("[data-settings]")) showSettings("Videos");
@@ -3293,6 +3426,7 @@ const ACTIONS: Record<string, () => unknown> = {
   string: () => (S.connect && !connectOnce && tieArrows ? setTie(false) : (S.connect || setTie(false), $("b-connect").click())),
   arrow: () => (S.connect && !tieArrows ? setTie(true) : (S.connect || setTie(true), $("b-connect").click())),
   colour: () => (S.selected.size ? nextColour() : false),
+  voice: () => voiceNote(),
   remind: () => (S.selected.size === 1 ? remindPin([...S.selected][0]) : S.selected.size ? false : addAlarm()),
   menu: () => keyMenu(),
   duplicate: () => duplicate(),
@@ -3637,11 +3771,12 @@ function renderTray() {
     toggleTray(false);
     return;
   }
+  const byClaude = pins.filter((p) => p.by === "claude").length;
   trayWin.innerHTML = `
-    <div class="title-bar"><div class="title-bar-text">From Claude</div>
+    <div class="title-bar"><div class="title-bar-text">${byClaude ? "From Claude" : "Waiting"}</div>
       <div class="title-bar-controls"><button aria-label="Close" data-x></button></div></div>
     <div class="window-body">
-      <p class="tray-hint">Claude pinned these. Drag one onto the board, or place them all.</p>
+      <p class="tray-hint">${byClaude === pins.length ? "Claude pinned these." : byClaude ? "Pinned by Claude, or put here for later." : "Put here for later."} Drag one onto the board, or place them all.</p>
       <ul class="tray-list">${pins.map((p) => `<li data-id="${p.id}" title="Drag onto the board">
         <span class="mi-icon">${icons[p.kind === "folder" ? "dir" : p.kind] ?? ""}</span>
         <span class="tl-label">${esc(label(p))}${p.kind === "folder" && descendants(p.id).length ? ` <small>(${descendants(p.id).length} pin${descendants(p.id).length === 1 ? "" : "s"} inside)</small>` : subsOf(p.id).length ? ` <small>(+${subsOf(p.id).length})</small>` : ""}</span>
@@ -3948,6 +4083,7 @@ const fonts = Promise.all([300, 400, 600, 700].map((w) => document.fonts.load(`$
     // again a few times.
     const look = () => [0, 1000, 2500, 5000, 9000, 15000].forEach((ms) => setTimeout(takeShared, ms));
     look();
+    window.addEventListener("recolo-voice", takeShared);
     document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && look());
   }
   plane.focus();

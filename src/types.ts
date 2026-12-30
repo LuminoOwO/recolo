@@ -167,6 +167,8 @@ export interface Shared {
   text: string;
   subject: string;
   files: { path: string; name: string; mime: string }[];
+  /** Spoken, not shared: ask where it goes. */
+  voice?: boolean;
 }
 
 /** A board in miniature, for the pin that shows it (recolo-core Peek). */

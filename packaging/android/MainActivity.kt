@@ -31,6 +31,8 @@ class MainActivity : TauriActivity() {
 
   private var page: WebView? = null
   var tube: Tube? = null
+  /** The speech window was opened from the page: tell it when we're back. */
+  var listened = false
 
   override fun onPause() {
     tube?.pause()
@@ -40,6 +42,10 @@ class MainActivity : TauriActivity() {
   override fun onResume() {
     super.onResume()
     tube?.resume()
+    if (listened) {
+      listened = false
+      page?.evaluateJavascript("window.dispatchEvent(new Event('recolo-voice'))", null)
+    }
   }
 
   override fun onDestroy() {
@@ -123,6 +129,14 @@ class MainActivity : TauriActivity() {
 class Page(private val activity: MainActivity) : Reminders.Page(activity) {
   /** The text size set in Android's settings (1.0: normal). */
   @JavascriptInterface fun textSize(): Float = activity.resources.configuration.fontScale
+
+  /** Opens the system's speech window (VoiceActivity); what was said waits in the share inbox. */
+  @JavascriptInterface fun listen() {
+    activity.runOnUiThread {
+      activity.listened = true
+      activity.startActivity(Intent(activity, VoiceActivity::class.java).putExtra("inside", true))
+    }
+  }
 
   /** Plays a YouTube video over the board. */
   @JavascriptInterface fun youtube(id: String, start: Int, title: String) {

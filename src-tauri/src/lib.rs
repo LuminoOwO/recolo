@@ -476,6 +476,9 @@ struct Shared {
     subject: String,
     #[serde(default)]
     files: Vec<SharedFile>,
+    /// Spoken (VoiceActivity.kt), not shared.
+    #[serde(default)]
+    voice: bool,
 }
 #[derive(Serialize, serde::Deserialize)]
 struct SharedFile {
@@ -795,6 +798,8 @@ fn media_type(path: &str) -> Option<&'static str> {
         "avi" => "video/x-msvideo",
         "mp3" => "audio/mpeg",
         "m4a" => "audio/mp4",
+        "aac" => "audio/aac",
+        "weba" => "audio/webm",
         "ogg" | "oga" | "opus" => "audio/ogg",
         "wav" => "audio/wav",
         "flac" => "audio/flac",

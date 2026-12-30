@@ -17,7 +17,7 @@ current look is Windows 7 with a cork pinwall, light and dark. Formerly called P
 | **Note** | Text on paper. Lines starting with `- [ ]` become checkboxes. |
 | **Link** | A web address; double-click opens it in your browser. YouTube videos play over the board. |
 | **Picture** | Copied into the board (paste, drop, or the Picture button). |
-| **File** | A file on disk (the board keeps its path); opens in its app. |
+| **File** | A file on disk (the board keeps its path); opens in its app. Videos and sounds play on their card. |
 | **Dir** | A folder on disk; opens in your file manager (Nemo on Mint). |
 | **Folder** | A board folder: drag pins into it, then fold it into one card. Lines to pins inside it hang on the folded card. |
 
@@ -37,6 +37,7 @@ they never mess up your layout.
   `Home`/`Ctrl+0` show everything, `F` zoom to the selection, `Esc` close/cancel. `?` (or right-click the cork) lists them all.
 - **Subpins:** `M` (or "Add a subpin" in a pin's menu) sticks a small pin to a card; it moves and goes along with it. Drag it off to make it a pin of its own.
 - **Reminders:** `R` (or "Remind me…" in a pin's menu) sets one, once or repeating; + → Alarm… makes an alarm clock. Android notifies you even when Recolo is closed; on a computer it has to be running.
+- **Voice notes:** `V` (or + → Voice note…), speak, then say where it goes. Android and browsers with a speech service turn it into text, the computer apps keep the recording. On Android also by holding the app's icon.
 - **Boards:** the Boards button switches, makes, renames and deletes boards.
 
 ## The `recolo` command

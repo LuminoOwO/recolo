@@ -18,6 +18,7 @@ export const COMMANDS: Command[] = [
   { id: "edit", what: "Edit title, text, address or path (nothing selected: rename the board)", keys: ["F2"] },
   { id: "remove", what: "Remove the selection (into the trash)", keys: ["Delete", "Backspace"] },
   { id: "trash", what: "Trash: put removed pins back (drag pins onto the can to remove them)", keys: ["T"] },
+  { id: "voice", what: "Voice note: speak, then say where it goes", keys: ["V"] },
   { id: "link", what: "Pin a web link", keys: ["K"] },
   { id: "picture", what: "Pin a picture", keys: ["P"] },
   { id: "file", what: "Add files (desktop app: pin them where they are; phones: copy them into the board)", keys: ["O"] },

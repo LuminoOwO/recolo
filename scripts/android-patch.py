@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Adds Recolo's own bits to the Android project `tauri android init` generates (it isn't kept in
 git): our MainActivity (takes things shared from other apps), reminders (Reminders.kt), the
-YouTube player (Tube.kt), and what they need in the manifest. Run after `tauri android init`; running it twice changes nothing."""
+YouTube player (Tube.kt), voice notes (VoiceActivity.kt, shortcuts.xml), and what they need in the manifest. Run after `tauri android init`; running it twice changes nothing."""
 import pathlib
 import shutil
 import sys
@@ -16,10 +16,14 @@ if activity is None:
     sys.exit("MainActivity.kt not found")
 shutil.copy(root / "packaging/android/MainActivity.kt", activity)
 
-for f in ("Reminders.kt", "Tube.kt"):
+for f in ("Reminders.kt", "Tube.kt", "VoiceActivity.kt"):
     shutil.copy(root / "packaging/android" / f, activity.parent)
 (main / "res/drawable").mkdir(parents=True, exist_ok=True)
-shutil.copy(root / "packaging/android/ic_reminder.xml", main / "res/drawable")
+for f in ("ic_reminder.xml", "ic_voice.xml"):
+    shutil.copy(root / "packaging/android" / f, main / "res/drawable")
+(main / "res/xml").mkdir(parents=True, exist_ok=True)
+shutil.copy(root / "packaging/android/shortcuts.xml", main / "res/xml")
+(main / "res/values/voice.xml").write_text('<resources><string name="voice_note">Voice note</string></resources>\n')
 
 # Files kept in boards can be handed to other apps (one at a time, when asked to).
 paths = main / "res/xml/file_paths.xml"
@@ -70,5 +74,12 @@ if "POST_NOTIFICATIONS" not in xml:
     xml = xml[:end] + PERMISSIONS + xml[end:]
     end = xml.index("</activity>") + len("</activity>")
     xml = xml[:end] + RECEIVERS + xml[end:]
+VOICE = """
+        <activity android:name=".VoiceActivity" android:exported="false" android:excludeFromRecents="true"
+            android:taskAffinity="" android:theme="@android:style/Theme.Translucent.NoTitleBar" />"""
+if ".VoiceActivity" not in xml:
+    end = xml.index("</activity>")
+    xml = (xml[:end] + '    <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />\n        </activity>'
+           + VOICE + xml[end + len("</activity>"):])
 manifest.write_text(xml)
 print(f"patched {activity.relative_to(root)} and {manifest.relative_to(root)}")

@@ -64,6 +64,8 @@ interface Android {
   // MainActivity.kt
   /** The text size set in Android's settings (1: normal). */
   textSize?(): number;
+  /** Opens the system's speech window; what was said arrives like something shared (`voice`), with a "recolo-voice" event. */
+  listen?(): void;
   /** Plays a YouTube video in a window over the board. */
   youtube?(id: string, start: number, title: string): void;
   /** Opens a file kept in a board in another app; says what's wrong if that can't be done. */
@@ -382,6 +384,8 @@ export async function onVideoProgress(f: (p: { board: string; id: string; done: 
 
 const MEDIA = /\.(mp4|m4v|webm|mkv|mov|ogv|avi)$/i;
 /** A video file (by its extension). */
+const AUDIO = /\.(mp3|m4a|aac|ogg|oga|opus|wav|flac|weba)$/i;
+export const isAudioPath = (path?: string) => !!path && AUDIO.test(path);
 export const isVideoPath = (path?: string) => !!path && MEDIA.test(path);
 
 function mockAssetUrl(file: string): string {

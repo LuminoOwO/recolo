@@ -4,6 +4,24 @@ Versions: a release with bug fixes only raises the last number (0.2.0 → 0.2.1)
 bigger changes raise the middle one (0.2.x → 0.3.0). Each version's section here becomes the
 text of its GitHub release.
 
+## [0.21.0] - 2026-12-30
+
+### Added
+- **Voice notes:** press `V` (or + → Voice note…) and speak. Then Recolo asks where it goes: which board, on the cork or
+  in a folder. "Later" puts it in that board's tray.
+- **Android:** the system's speech window turns it into text. Hold Recolo's icon → "Voice note" to speak without opening
+  the board; Recolo asks where it goes the next time you open it.
+- **Web page:** browsers with a speech service write along while you speak (the browser sends the sound to its maker for
+  that); "Keep the sound instead" doesn't use it.
+- **Computer apps:** these have no speech recognition, so the recording itself is pinned.
+- **Sounds play on their card** (voice notes, MP3, OGG, WAV…): play, pause, and click the bar to jump.
+
+### Changed
+- The tray is called "Waiting" when nothing in it is from Claude.
+
+### Fixed
+- Dark theme: lists to choose from were almost unreadable in some windows.
+
 ## [0.20.0] - 2026-12-30
 
 ### Added
