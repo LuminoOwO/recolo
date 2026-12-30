@@ -1,12 +1,16 @@
 package io.github.luminoowo.recolo
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.util.Log
+import android.webkit.JavascriptInterface
+import android.webkit.MimeTypeMap
 import android.webkit.WebView
 import androidx.activity.enableEdgeToEdge
+import androidx.core.content.FileProvider
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -29,7 +33,7 @@ class MainActivity : TauriActivity() {
 
   override fun onWebViewCreate(webView: WebView) {
     page = webView
-    webView.addJavascriptInterface(Reminders.Page(this), "RecoloAndroid")
+    webView.addJavascriptInterface(Page(this), "RecoloAndroid")
   }
 
   /** A tap on a reminder: the page shows its pin. */
@@ -94,4 +98,26 @@ class MainActivity : TauriActivity() {
     } catch (e: Exception) {
       null
     } ?: uri.lastPathSegment
+}
+
+/** What the page can call as window.RecoloAndroid. */
+class Page(private val activity: MainActivity) : Reminders.Page(activity) {
+  /** Opens a file kept in a board in another app, which may read just this file. Returns what went wrong. */
+  @JavascriptInterface fun openFile(board: String, asset: String): String {
+    val assets = File(activity.dataDir, "recolo/boards/$board/assets").canonicalFile
+    val file = File(assets, asset).canonicalFile
+    if (file.parentFile != assets || !assets.startsWith(File(activity.dataDir, "recolo/boards").canonicalFile)) return "No such file"
+    if (!file.isFile) return "The file isn't on this device yet (it comes with the next sync)"
+    val type = MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase()) ?: "*/*"
+    return try {
+      val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.fileprovider", file)
+      activity.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, type).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+      ""
+    } catch (e: ActivityNotFoundException) {
+      "No app on this device opens this kind of file"
+    } catch (e: Exception) {
+      Log.e("Recolo", "couldn't open the file", e)
+      "Couldn't open the file: ${e.message}"
+    }
+  }
 }

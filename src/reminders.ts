@@ -1,22 +1,11 @@
 // Reminders on the screen: the window that comes up when one is due (with its sound), the window to set
 // one, and on Android handing them to the system, which reminds while Recolo isn't open.
 
-import { api, inTauri } from "./api";
+import { android, api, inTauri } from "./api";
 import type { Found, Pin, Remind, Repeat } from "./types";
 import { answered, due, fromWall, latest, next, REPEATS, snoozeUntil, SNOOZE_MIN, switched, wall, when } from "./remind";
 import { esc, h, toast } from "./ui";
 import { icons } from "./icons";
-
-/** Android's side (packaging/android/Reminders.kt). */
-interface Android {
-  setReminders(json: string): void;
-  takeAnswers(): string;
-  clear(key: string): void;
-  takeOpen(): string;
-  allowed(): boolean;
-  ask(): void;
-}
-const android = (window as unknown as { RecoloAndroid?: Android }).RecoloAndroid;
 
 interface Host {
   label(p: Pin): string;

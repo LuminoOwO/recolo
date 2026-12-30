@@ -489,6 +489,10 @@ html[data-strings="hidden"] #strings, html[data-strings="hidden"] #strings-live.
 .card.video .v-prog > div { height: 100%; }
 .card.video .vid.failed .v-err { display: flex; }
 .card.video .vid.failed .play { display: none; }
+/* Sound without a picture: the note above, the play button below it. */
+.card.video .vid.nopic .v-err { display: flex; padding-bottom: 60px; pointer-events: none; }
+.card.video .vid.nopic .v-err button { pointer-events: auto; }
+.card.video .vid.nopic .play { top: auto; bottom: 8px; transform: translateX(-50%); z-index: 1; }
 .card.video .ttl, .card.video .sub { padding: 0 10px; }
 .card.video .ttl { margin-top: 6px; }
 #viewer.player video { width: 100%; height: 100%; object-fit: contain; }

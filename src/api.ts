@@ -36,6 +36,21 @@ export interface SyncStatus {
 
 export const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
+/** Android's own side of the app (packaging/android). */
+interface Android {
+  // Reminders.kt
+  setReminders(json: string): void;
+  takeAnswers(): string;
+  clear(key: string): void;
+  takeOpen(): string;
+  allowed(): boolean;
+  ask(): void;
+  // MainActivity.kt
+  /** Opens a file kept in a board in another app; says what's wrong if that can't be done. */
+  openFile(board: string, asset: string): string;
+}
+export const android = (window as unknown as { RecoloAndroid?: Android }).RecoloAndroid;
+
 /** Running as the web page of recolo-server (found out by init()), and whether we're logged in. */
 export let onServer = false;
 export let serverLogin = false;

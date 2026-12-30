@@ -253,7 +253,7 @@ object Reminders {
   }
 
   /** What the page can call (window.RecoloAndroid). */
-  class Page(private val activity: MainActivity) {
+  open class Page(private val activity: MainActivity) {
     @JavascriptInterface fun setReminders(json: String) = try { set(activity, JSONArray(json)) } catch (e: Exception) { Log.e("Recolo", "reminders", e); Unit }
 
     @JavascriptInterface fun takeAnswers(): String = takeAnswers(activity)

@@ -4,6 +4,21 @@ Versions: a release with bug fixes only raises the last number (0.2.0 → 0.2.1)
 bigger changes raise the middle one (0.2.x → 0.3.0). Each version's section here becomes the
 text of its GitHub release.
 
+## [0.17.0] - 2026-12-30
+
+### Added
+- **Android: "Open in another app"** in the menu of pictures, videos and files kept in a board. The other app may
+  read just that file.
+
+### Changed
+- Android: the ffmpeg settings are gone. Tested there: H.264, HEVC, VP9 and AV1 play without it, in MP4, MOV, MKV
+  and WebM. For the few that don't (AVI, for example), the card offers to open the video in another app. The
+  Storage settings are gone as well, because Android decides where apps keep their files.
+- The web page no longer points to ffmpeg settings it doesn't have; it offers to save the video instead.
+
+### Fixed
+- Videos that play as sound only say so, instead of showing just a black picture.
+
 ## [0.16.0] - 2026-12-30
 
 ### Added

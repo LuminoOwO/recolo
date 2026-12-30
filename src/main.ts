@@ -1,7 +1,7 @@
 import "7.css/dist/7.css";
 import "./style.css";
 import * as apiMod from "./api";
-import { api, assetUrlNow, init, inTauri, isVideoPath, onBoardChanged, onFileDrop, onVideoProgress, pinFileUrl, type Settings } from "./api";
+import { android, api, assetUrlNow, init, inTauri, isVideoPath, onBoardChanged, onFileDrop, onVideoProgress, pinFileUrl, type Settings } from "./api";
 import { freeze, isAnimated, isGifSrc, isPaused, setPaused, unfreeze } from "./gif";
 import { smartSnap, SNAP_PX, type Guide } from "./snap";
 import { loadGrid, saveGrid } from "./grid";
@@ -1611,9 +1611,10 @@ function openPin(id: string) {
 
 /** Opens the pin with the system's program (browser, file manager, picture viewer…). */
 function openExternal(id: string) {
-  // Android can't hand the app's own files to other apps (yet): they go to Downloads instead.
-  if (platform === "android" && byId(id)?.asset) {
-    toast("Android can't open files kept in the board in other apps yet. Use \"Save to Downloads\" in the pin's menu.");
+  const asset = byId(id)?.asset;
+  if (android && asset) {
+    const wrong = android.openFile(S.board!.id, asset);
+    if (wrong) toast(wrong, "error");
     return;
   }
   api.openPin(S.board!.id, id).catch((e) => toast(String(e), "error"));
@@ -1672,8 +1673,8 @@ function pinMenu(id: string, x: number, y: number) {
     p.kind === "note" && !p.remind?.clock ? { label: "Edit text", icon: icons.note, hint: keyHint("open"), run: () => editNote(id) } : null,
     ...(boardRef(p) ? boardItems(boardRef(p)!) : p.kind === "link" ? [{ label: "Open link", icon: icons.link, run: () => openPin(id) }, ...linkItems(id)] : []),
     p.kind === "image" ? { label: "View", icon: icons.image, hint: keyHint("open"), run: () => viewPicture(id) } : null,
-    (p.kind === "file" || p.kind === "dir" || p.kind === "image") && !(platform === "android" && p.asset)
-      ? { label: p.kind === "image" ? "Open in default app" : "Open", icon: p.kind === "dir" ? icons.dir : icons.file, run: () => openExternal(id) }
+    p.kind === "file" || p.kind === "dir" || p.kind === "image"
+      ? { label: platform === "android" && p.asset ? "Open in another app" : p.kind === "image" ? "Open in default app" : "Open", icon: p.kind === "dir" ? icons.dir : icons.file, run: () => openExternal(id) }
       : null,
     (p.kind === "file" || p.kind === "dir" || (p.kind === "image" && p.asset)) && inTauri && platform === "desktop"
       ? { label: "Open containing folder", icon: icons.dir, run: () => api.revealPin(b, id).catch((e) => toast(String(e), "error")) }
@@ -2710,14 +2711,15 @@ function showSettings(tab?: string) {
 }
 
 /** The note on a video card that can't play (buttons: convert, convert+play, settings, open). */
-function videoNote(id: string, text: string, buttons: ("convert" | "play" | "settings" | "ext")[]) {
+function videoNote(id: string, text: string, buttons: ("convert" | "play" | "settings" | "ext" | "save")[]) {
   const el = vidOf(id)?.querySelector<HTMLElement>(".v-err");
   if (!el) return;
   const b = {
     convert: `<button data-convert>Convert to play here</button>`,
     play: `<button data-convert data-convert-play>▶ Convert and play</button>`,
     settings: `<button data-settings>Settings…</button>`,
-    ext: `<button data-ext>Open in default app</button>`,
+    ext: `<button data-ext>${platform === "android" ? "Open in another app" : "Open in default app"}</button>`,
+    save: `<button data-save>Save a copy</button>`,
   };
   el.innerHTML = `<span>${esc(text)}</span><span class="v-btns">${buttons.map((k) => b[k]).join("")}</span>`;
 }
@@ -2733,6 +2735,11 @@ async function videoFailed(id: string) {
   const key = vkey(id);
   if (transcoded.has(key)) return videoNote(id, "Can't play this video here, even converted.", ["ext"]);
   if (converting.has(key)) return showProgress(id);
+  // The picture is missing, the sound may still play.
+  const silent = vidOf(id)?.classList.contains("nopic") ? "The picture of this video can't be shown here." : "";
+  // No ffmpeg on phones or in a browser.
+  if (platform === "android") return videoNote(id, silent || "This phone can't play this format.", ["ext"]);
+  if (apiMod.onServer) return videoNote(id, silent || "Your browser can't play this format.", byId(id)?.asset ? ["save"] : []);
   const v = settings?.video;
   if (!v?.transcode) return videoNote(id, "Can't play this format here. Converting it with ffmpeg can be switched on in Settings.", ["ext", "settings"]);
   if (await api.videoCached(S.board.id, id).catch(() => false)) {
@@ -2801,6 +2808,14 @@ pinsEl.addEventListener("error", (e) => {
   if (id) videoFailed(id);
 }, true);
 
+// Some formats play as sound only, without an error.
+pinsEl.addEventListener("loadedmetadata", (e) => {
+  if (!(e.target instanceof HTMLVideoElement) || e.target.videoWidth) return;
+  const vid = e.target.closest(".vid"), id = (e.target.closest(".pin") as HTMLElement | null)?.dataset.id;
+  vid?.classList.add("nopic");
+  if (id) videoFailed(id);
+}, true);
+
 // Clicks inside cards: checkboxes, fold buttons, links.
 pinsEl.addEventListener("change", (e) => {
   const t = e.target as HTMLInputElement;
@@ -2817,6 +2832,7 @@ pinsEl.addEventListener("click", (e) => {
   if (t.closest("[data-fold]")) run(() => api.fold(S.board!.id, id, true));
   if (t.closest("[data-remind]")) remindPin(id);
   if (t.closest("[data-ext]")) openExternal(id);
+  if (t.closest("[data-save]")) saveCopy(id);
   if (t.closest("[data-convert]")) convertVideo(id, !!t.closest("[data-convert-play]"));
   if (t.closest("[data-settings]")) showSettings("Videos");
   const gifBtn = t.closest<HTMLButtonElement>("[data-gif]");
@@ -3672,6 +3688,7 @@ addEventListener("pb-reload", () => reload());
 (async () => {
   await init();
   if (inTauri) platform = (await api.info().catch(() => null))?.engine === "android-webview" ? "android" : "desktop";
+  else if (android) platform = "android"; // tests
   // Tests of the desktop-only bits in the browser preview (mock data only, never a server).
   else if (!apiMod.onServer && new URLSearchParams(location.search).has("desktop")) platform = "desktop";
   $("b-path").title = platform === "desktop" ? "Pin files on this computer (right-click the cork for folders, or to copy files into the board)" : "Add files (copied into the board)";

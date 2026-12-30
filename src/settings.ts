@@ -1,7 +1,7 @@
 // The Settings window (per computer): syncing with your server, the board folder, and converting
 // videos the app can't play with ffmpeg (plus the cache of those conversions).
 
-import { api, onServer, onSyncStatus, serverDevice, serverLogout, type CacheInfo, type Settings, type SyncStatus } from "./api";
+import { android, api, onServer, onSyncStatus, serverDevice, serverLogout, type CacheInfo, type Settings, type SyncStatus } from "./api";
 import { esc, h, toast } from "./ui";
 import { GRID_SIZES, loadGrid, saveGrid } from "./grid";
 import { COMMANDS, addKey, anyChanged, commandFor, isChanged, isReserved, keysOf, pressed, removeKey, resetKeys, showKey } from "./keys";
@@ -419,6 +419,13 @@ export async function openSettings(onSaved: (s: Settings) => void, tab?: string)
   const $ = <T extends HTMLElement>(id: string) => win.querySelector<T>(`#${id}`)!;
   const unwatch = syncSection($("s-sync"), syncSt);
   bindGrid(win);
+  if (android) {
+    // Phones play what phones record, there's no ffmpeg to run, and apps keep their files in one place.
+    win.querySelector("fieldset[data-tab=Storage]")!.remove();
+    const videos = win.querySelector<HTMLElement>("fieldset[data-tab=Videos]")!;
+    videos.removeAttribute("data-tab");
+    videos.hidden = true;
+  }
   addTabs(win, tab);
   const unbind = bindKeys(win);
   const usage = (i: CacheInfo) =>

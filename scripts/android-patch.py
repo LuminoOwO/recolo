@@ -20,6 +20,11 @@ shutil.copy(root / "packaging/android/Reminders.kt", activity.parent)
 (main / "res/drawable").mkdir(parents=True, exist_ok=True)
 shutil.copy(root / "packaging/android/ic_reminder.xml", main / "res/drawable")
 
+# Files kept in boards can be handed to other apps (one at a time, when asked to).
+paths = main / "res/xml/file_paths.xml"
+if "boards" not in (t := paths.read_text()):
+    paths.write_text(t.replace("</paths>", '  <files-path name="boards" path="../recolo/boards/" />\n</paths>'))
+
 manifest = main / "AndroidManifest.xml"
 xml = manifest.read_text()
 SHARE = """
