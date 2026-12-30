@@ -177,3 +177,65 @@ fn state_starts_over_for_another_server_or_folder() {
     assert!(State::load(&f, "https://b", Path::new("/data")).boards.is_empty());
     assert!(State::load(&f, "https://a", Path::new("/other")).boards.is_empty());
 }
+
+#[test]
+fn big_files_travel_in_parts_and_go_on_where_they_stopped() {
+    let (srv, url, token) = server();
+    let remote = Remote::new(&url, &token).unwrap();
+    let (mut pc, mut phone) = (Device::new(), Device::new());
+    let board = pc.store.create("Videos").unwrap();
+    pc.sync(&remote);
+    phone.sync(&remote);
+    // 300 000 bytes: five parts in tests.
+    let bytes: Vec<u8> = (0..300_000u32).map(|i| (i.wrapping_mul(2_654_435_761) >> 13) as u8).collect();
+    let src = pc._dir.path().join("clip.mp4");
+    fs::write(&src, &bytes).unwrap();
+    recolo_core::ops::import_local(&pc.store, &board.id, &src, None, None, None, "app").unwrap();
+    assert!(src.exists(), "the original stays where it was");
+    let name = pc.store.load(&board.id).unwrap().pins[0].asset.clone().unwrap();
+    let here = pc.store.asset_path(&board.id, &name).unwrap();
+    // One part per call when there's no time: it goes on, it doesn't start over.
+    let now = Instant::now();
+    let mut calls = 1;
+    while remote.put_asset(&board.id, &name, &here, now).unwrap() != Moved::Done {
+        assert!(remote.assets(&board.id).unwrap().is_empty(), "not offered before it's complete");
+        calls += 1;
+    }
+    assert_eq!(calls, 5);
+    let there = Store::open(srv.path()).unwrap().asset_path(&board.id, &name).unwrap();
+    assert_eq!(fs::read(&there).unwrap(), bytes);
+    let dest = phone.store.assets_dir(&board.id).join(&name);
+    let mut calls = 1;
+    while remote.get_asset(&board.id, &name, &dest, now).unwrap() != Moved::Done {
+        assert!(!dest.exists());
+        calls += 1;
+    }
+    assert_eq!((calls, fs::read(&dest).unwrap()), (5, bytes.clone()));
+    // Leftovers that don't belong to this file are noticed and thrown away.
+    fs::remove_file(&dest).unwrap();
+    fs::write(dest.with_file_name(format!(".part-{name}")), vec![7; 70_000]).unwrap();
+    let later = Instant::now() + Duration::from_secs(20);
+    assert!(remote.get_asset(&board.id, &name, &dest, later).unwrap_err().contains("damaged"));
+    assert!(remote.get_asset(&board.id, &name, &dest, later).unwrap() == Moved::Done);
+    // And in ordinary rounds.
+    fs::remove_file(&dest).unwrap();
+    pc.sync(&remote);
+    let r = phone.sync(&remote);
+    assert_eq!((r.pictures_down, r.more), (1, false));
+    assert_eq!(fs::read(&dest).unwrap(), bytes);
+    assert_eq!(fs::read_dir(dest.parent().unwrap()).unwrap().count(), 1, "no leftovers");
+}
+
+#[test]
+fn files_over_the_servers_limit_are_refused_before_sending() {
+    let d = tempfile::tempdir().unwrap();
+    let mut server = web::Server::new(Store::open(d.path()).unwrap(), None);
+    server.max_file = 100_000;
+    let token = server.tokens.add("test").unwrap();
+    let remote = Remote::new(&format!("http://{}", web::spawn(Arc::new(server))), &token).unwrap();
+    let mut pc = Device::new();
+    let board = pc.store.create("Videos").unwrap();
+    recolo_core::ops::import_file(&pc.store, &board.id, "clip.mp4", &vec![1; 200_000], None, None, None, "app").unwrap();
+    let r = sync_all(&pc.store, &remote, &mut pc.state).unwrap();
+    assert!(r.problems[0].contains("too large"), "{:?}", r.problems);
+}

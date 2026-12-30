@@ -4,6 +4,19 @@ Versions: a release with bug fixes only raises the last number (0.2.0 → 0.2.1)
 bigger changes raise the middle one (0.2.x → 0.3.0). Each version's section here becomes the
 text of its GitHub release.
 
+## [0.7.1] - 2026-12-30
+
+### Fixed
+- **Big files reach your other devices.** Files over 64 MB went up to the server, but the other
+  devices refused to download them; and behind Cloudflare nothing over 100 MB got through at all. Files
+  now travel in parts of 32 MB, go on where they stopped after an interruption, and no longer have to
+  fit into the memory of the phone or server. Notes keep syncing while a video is on its way.
+- **The file size limit is higher and can be changed:** 4 GB instead of 512 MB, or whatever
+  `RECOLO_MAX_FILE_MB` says on the server (`0`: no limit).
+- Videos on the server's web page can be skipped through without loading all of them first.
+
+Update both the server and the apps for this.
+
 ## [0.7.0] - 2026-12-30
 
 ### New

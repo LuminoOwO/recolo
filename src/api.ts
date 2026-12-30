@@ -198,8 +198,15 @@ async function importFile(board: string, file: File, x: number, y: number, paren
     return call<Change>("upload_done", { id, board, name: file.name || "file", x, y, parent: parent ?? null });
   }
   if (onServer) {
-    const r = await serverFetch(`/api/boards/${encodeURIComponent(board)}/upload`, { method: "POST", body: file, headers: { ...headers, "Content-Type": "application/octet-stream" } });
-    return r.json();
+    // Big files in parts: proxies in front of the server cap one request (Cloudflare at 100 MB).
+    const PART = 32 << 20;
+    const id = Math.random().toString(36).slice(2) + Date.now().toString(36);
+    const url = `/api/boards/${encodeURIComponent(board)}/upload`;
+    for (let offset = 0; ; offset += PART) {
+      const parts: Record<string, string> = file.size > PART ? { "x-upload": id, "x-offset": String(offset), "x-total": String(file.size) } : {};
+      const r = await serverFetch(url, { method: "POST", body: file.slice(offset, offset + PART), headers: { ...headers, ...parts, "Content-Type": "application/octet-stream" } });
+      if (r.status !== 202) return r.json();
+    }
   }
   return mock("import_file", { board, name: file.name, type: file.type, x, y, parent }) as Promise<Change>;
 }

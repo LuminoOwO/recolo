@@ -1052,6 +1052,12 @@ async function addImages(files: File[], at = centre(), parent?: string) {
   let i = 0;
   for (const f of files) {
     if (!f.type.startsWith("image/")) continue;
+    // Big ones take the way files take (in parts), not one huge message.
+    if (f.size > 8 << 20) {
+      await importFiles([f], { x: at.x - 10 + i * 30, y: at.y - 60 + i * 30 }, parent);
+      i++;
+      continue;
+    }
     const data = await readAsDataUrl(f);
     await run(() => api.importImage(S.board!.id, f.name || "pasted.png", data, at.x - 130 + i * 30, at.y - 100 + i * 30, parent));
     i++;

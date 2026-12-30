@@ -161,7 +161,11 @@ pub fn import_file(store: &Store, board: &str, name: &str, bytes: &[u8], x: Opti
         return err(format!("{name} is empty"));
     }
     let asset = store.import_asset(board, name, bytes)?;
-    let picture = crate::store::picture_ext(bytes).is_some();
+    pin_asset(store, board, name, asset, crate::store::picture_ext(bytes).is_some(), x, y, parent, by)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn pin_asset(store: &Store, board: &str, name: &str, asset: String, picture: bool, x: Option<f64>, y: Option<f64>, parent: Option<String>, by: &str) -> Result<Change> {
     let title = if picture { String::new() } else { Path::new(name).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default() };
     let kind = if picture { Kind::Image } else { Kind::File };
     change(store, board, |b| Ok(Some(b.add_pin(NewPin { kind: Some(kind), asset: Some(asset), title, x, y, parent, by: Some(by.into()), ..Default::default() })?.id)))
@@ -172,9 +176,16 @@ pub fn import_local(store: &Store, board: &str, path: &Path, x: Option<f64>, y: 
     if path.is_dir() {
         return err(format!("{} is a folder: only files can be copied in", path.display()));
     }
-    let bytes = std::fs::read(path).map_err(|e| Error(format!("{}: {e}", path.display())))?;
     let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "file".into());
-    import_file(store, board, &name, &bytes, x, y, parent, by)
+    import_path(store, board, &name, path, false, x, y, parent, by)
+}
+
+/// `import_file` for a file on disk of any size (`take`: moved in, not copied: a finished upload).
+#[allow(clippy::too_many_arguments)]
+pub fn import_path(store: &Store, board: &str, name: &str, path: &Path, take: bool, x: Option<f64>, y: Option<f64>, parent: Option<String>, by: &str) -> Result<Change> {
+    let picture = crate::store::picture_ext(&crate::store::file_head(path)?).is_some();
+    let asset = store.import_asset_path(board, name, path, take)?;
+    pin_asset(store, board, name, asset, picture, x, y, parent, by)
 }
 
 fn is_picture(path: &Path) -> bool {

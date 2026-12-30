@@ -16,8 +16,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub type Result<T> = std::result::Result<T, String>;
 
@@ -209,22 +210,107 @@ impl Remote {
         }
     }
 
-    /// A picture from the server (`None`: it doesn't have it).
-    fn get_asset(&self, id: &str, file: &str) -> Result<Option<Vec<u8>>> {
-        let (code, body) = self.get(&format!("/api/boards/{}/assets/{}", enc(id), enc(file)))?;
-        match code {
-            200 => Ok(Some(body)),
-            404 => Ok(None),
-            _ => Err(Self::fail(&format!("downloading {file}"), code, &body)),
+    /// Fetches a file into `path`, piece by piece; what an interrupted round left is continued.
+    fn get_asset(&self, id: &str, file: &str, path: &Path, until: Instant) -> Result<Moved> {
+        let dir = path.parent().ok_or("no folder")?;
+        let part = dir.join(format!(".part-{file}"));
+        let io = |e: std::io::Error| format!("{file}: {e}");
+        fs::create_dir_all(dir).map_err(io)?;
+        loop {
+            let have = fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
+            let resp = self
+                .agent
+                .get(format!("{}/api/boards/{}/assets/{}", self.base, enc(id), enc(file)))
+                .header("Authorization", &self.auth)
+                .header("Range", format!("bytes={have}-{}", have + PART - 1))
+                .call()
+                .map_err(net)?;
+            let code = resp.status().as_u16();
+            // "bytes 0-99/1234": how big the whole file is. An older server sends all of it (200).
+            let total = resp.headers().get("content-range").and_then(|v| v.to_str().ok()).and_then(|v| v.rsplit('/').next()?.parse::<u64>().ok());
+            match code {
+                200 | 206 => {
+                    let mut f = fs::OpenOptions::new().create(true).write(true).append(code == 206).truncate(code == 200).open(&part).map_err(io)?;
+                    let start = if code == 206 { have } else { 0 };
+                    if let Err(e) = std::io::copy(&mut resp.into_body().into_reader(), &mut f) {
+                        // Whatever arrived is good; go on from there next time.
+                        return Err(format!("downloading {file}: {e}"));
+                    }
+                    let now = f.metadata().map_err(io)?.len();
+                    if code == 206 && total.is_some_and(|t| now < t) {
+                        if now == start {
+                            return Err(format!("downloading {file}: nothing arrived"));
+                        }
+                        if Instant::now() >= until {
+                            return Ok(Moved::Partly);
+                        }
+                        continue;
+                    }
+                }
+                // Asked for more than there is: all here already, or leftovers of something else.
+                416 => {}
+                404 => return Ok(Moved::NotThere),
+                _ => {
+                    let (code, body) = Self::answer(Ok(resp))?;
+                    return Err(Self::fail(&format!("downloading {file}"), code, &body));
+                }
+            }
+            if recolo_core::name_fingerprint(file).is_some_and(|fp| recolo_core::fingerprint_file(&part).map(|h| h != fp).unwrap_or(true)) {
+                let _ = fs::remove_file(&part);
+                return Err(format!("downloading {file}: it arrived damaged; trying again"));
+            }
+            fs::rename(&part, path).map_err(io)?;
+            return Ok(Moved::Done);
         }
     }
 
-    fn put_asset(&self, id: &str, file: &str, bytes: &[u8]) -> Result<()> {
-        let (code, body) = self.send("PUT", &format!("/api/boards/{}/assets/{}", enc(id), enc(file)), bytes, "application/octet-stream")?;
-        if code != 200 && code != 201 {
-            return Err(Self::fail(&format!("uploading {file}"), code, &body));
+    /// Sends a file; big ones in parts, continuing what the server has already.
+    fn put_asset(&self, id: &str, file: &str, path: &Path, until: Instant) -> Result<Moved> {
+        let io = |e: std::io::Error| format!("{file}: {e}");
+        let url = format!("/api/boards/{}/assets/{}", enc(id), enc(file));
+        let total = fs::metadata(path).map_err(io)?.len();
+        let whole = || -> Result<Moved> {
+            let (code, body) = self.send("PUT", &url, &fs::read(path).map_err(io)?, "application/octet-stream")?;
+            if code != 200 && code != 201 {
+                return Err(Self::fail(&format!("uploading {file}"), code, &body));
+            }
+            Ok(Moved::Done)
+        };
+        if total <= PART {
+            return whole();
         }
-        Ok(())
+        let (code, body) = self.get(&format!("{url}/part"))?;
+        if code != 200 {
+            return whole(); // an older server
+        }
+        let v: Value = Self::json("asking about an upload", &body)?;
+        if v["max"].as_u64().is_some_and(|m| total > m) {
+            return Err(format!("{file} is too large for the server ({} MB; it takes up to {} MB, RECOLO_MAX_FILE_MB)", total >> 20, v["max"].as_u64().unwrap_or(0) >> 20));
+        }
+        let mut have = v["have"].as_u64().filter(|h| *h < total).unwrap_or(0);
+        let mut f = fs::File::open(path).map_err(io)?;
+        loop {
+            f.seek(SeekFrom::Start(have)).map_err(io)?;
+            let mut buf = Vec::with_capacity(PART.min(total - have) as usize);
+            (&mut f).take(PART).read_to_end(&mut buf).map_err(io)?;
+            let r = self
+                .agent
+                .put(format!("{}{url}", self.base))
+                .header("Authorization", &self.auth)
+                .header("Content-Type", "application/octet-stream")
+                .header("x-offset", have.to_string())
+                .header("x-total", total.to_string())
+                .send(&buf[..]);
+            let (code, body) = Self::answer(r)?;
+            match code {
+                200 | 201 => return Ok(Moved::Done),
+                202 => have += buf.len() as u64,
+                _ => return Err(Self::fail(&format!("uploading {file}"), code, &body)),
+            }
+            if Instant::now() >= until {
+                return Ok(Moved::Partly);
+            }
+        }
     }
 
     /// Waits for changes on the server (up to ~25 s). `None` asks for the current number only.
@@ -252,6 +338,20 @@ impl Remote {
             reset: v["reset"] == true,
         })
     }
+}
+
+/// Files bigger than this travel in parts of this size (proxies cap a request, Cloudflare at 100 MB).
+const PART: u64 = if cfg!(test) { 64 << 10 } else { 32 << 20 };
+/// How long one round moves files before it lets other changes through (see `Report::more`).
+const FILES_FOR: Duration = Duration::from_secs(20);
+
+/// How moving one file went.
+#[derive(PartialEq, Debug)]
+enum Moved {
+    Done,
+    /// Time's up; the next round goes on where this one stopped.
+    Partly,
+    NotThere,
 }
 
 /// Percent-encodes a path segment (board ids and picture names are mostly safe already).
@@ -314,17 +414,22 @@ pub struct Report {
     pub deleted_there: usize,
     pub pictures_up: usize,
     pub pictures_down: usize,
+    /// Big files are still on their way: start the next round right away.
+    pub more: bool,
     /// Things that didn't work this round (they're tried again next round).
     pub problems: Vec<String>,
     /// Pictures a board uses that no device has sent to the server yet (not a problem here).
     pub waiting: Vec<String>,
+    /// When this round stops moving files.
+    #[serde(skip)]
+    until: Option<Instant>,
 }
 
 /// One sync round between `store` and the server. Network errors that stop the whole round
 /// (offline, wrong token) are the `Err`; problems with single boards or pictures go into the
 /// report and are retried next round.
 pub fn sync_all(store: &Store, remote: &Remote, state: &mut State) -> Result<Report> {
-    let mut report = Report::default();
+    let mut report = Report { until: Some(Instant::now() + FILES_FOR), ..Default::default() };
     let server = remote.boards()?;
     let on_server: BTreeMap<&str, u64> = server.boards.iter().map(|b| (b.id.as_str(), b.updated)).collect();
     let local = store.list().map_err(|e| e.to_string())?;
@@ -449,19 +554,45 @@ fn sync_pictures(store: &Store, remote: &Remote, board: &Board, report: &mut Rep
         }
     };
     let mut ok = true;
+    let until = report.until.unwrap_or_else(|| Instant::now() + FILES_FOR);
     for name in used {
         let path = dir.join(name);
         let here = path.exists();
         let result = if here && !there.contains(name) {
-            fs::read(&path).map_err(|e| format!("{name}: {e}")).and_then(|b| remote.put_asset(&board.id, name, &b)).map(|_| report.pictures_up += 1)
+            if Instant::now() >= until {
+                report.more = true;
+                ok = false;
+                continue;
+            }
+            match remote.put_asset(&board.id, name, &path, until) {
+                Ok(Moved::Done) => {
+                    report.pictures_up += 1;
+                    Ok(())
+                }
+                Ok(_) => {
+                    report.more = true;
+                    ok = false;
+                    Ok(())
+                }
+                Err(e) => Err(e),
+            }
         } else if !here && there.contains(name) {
-            match remote.get_asset(&board.id, name) {
-                Ok(Some(b)) => fs::create_dir_all(&dir)
-                    .map_err(|e| e.to_string())
-                    .and_then(|_| write_atomic(&path, &b).map_err(|e| e.to_string()))
-                    .map_err(|e| format!("{name}: {e}"))
-                    .map(|_| report.pictures_down += 1),
-                Ok(None) => {
+            if Instant::now() >= until {
+                report.more = true;
+                ok = false;
+                continue;
+            }
+            match remote.get_asset(&board.id, name, &path, until) {
+                Ok(Moved::Done) => {
+                    report.pictures_down += 1;
+                    Ok(())
+                }
+                Ok(Moved::Partly) => {
+                    report.more = true;
+                    ok = false;
+                    Ok(())
+                }
+                Ok(Moved::NotThere) => {
                     report.waiting.push(name.to_string());
                     ok = false;
                     Ok(())

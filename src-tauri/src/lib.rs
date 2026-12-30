@@ -267,10 +267,10 @@ async fn upload_part(handle: tauri::AppHandle, id: String, offset: u64, data: St
 #[tauri::command]
 async fn upload_done(handle: tauri::AppHandle, id: String, board: String, name: String, x: f64, y: f64, parent: Option<String>) -> Res<Change> {
     let f = upload_file(&handle, &id)?;
-    let bytes = std::fs::read(&f).map_err(|x| x.to_string());
-    let _ = std::fs::remove_file(&f);
     let app = handle.state::<App>();
-    ops::import_file(&app.store, &board, &name, &bytes?, Some(x), Some(y), parent.filter(|p| !p.is_empty()), "app").map_err(e)
+    let done = ops::import_path(&app.store, &board, &name, &f, true, Some(x), Some(y), parent.filter(|p| !p.is_empty()), "app").map_err(e);
+    let _ = std::fs::remove_file(&f);
+    done
 }
 
 /// Saves a copy of a pin's picture or file. Desktop: asks where (a save dialog); phones: into
@@ -281,10 +281,15 @@ async fn save_copy(handle: tauri::AppHandle, board: String, id: String) -> Res<S
     let b = app.store.load(&board).map_err(e)?;
     let p = b.pin(&id).ok_or("no such pin")?.clone();
     // What to save: the board's copy, or (pictures from the web) the address.
-    let (bytes, name) = match (&p.asset, &p.url) {
+    enum From {
+        File(PathBuf),
+        Bytes(Vec<u8>),
+    }
+    let (from, name) = match (&p.asset, &p.url) {
         (Some(a), _) => {
             let f = app.store.asset_path(&board, a).ok_or("the file isn't on this device yet (it comes with the next sync)")?;
-            (std::fs::read(&f).map_err(|x| x.to_string())?, nice_name(&p, a))
+            let name = nice_name(&p, a);
+            (From::File(f), name)
         }
         (None, Some(url)) if p.kind == Kind::Image => {
             let url = url.clone();
@@ -296,7 +301,7 @@ async fn save_copy(handle: tauri::AppHandle, board: String, id: String) -> Res<S
             .map_err(|x| x.to_string())??;
             let from_url = url_file_name(p.url.as_deref().unwrap_or(""));
             let name = nice_name(&p, &from_url);
-            (bytes, name)
+            (From::Bytes(bytes), name)
         }
         _ => return Err("only pictures and files the board carries can be saved".into()),
     };
@@ -315,7 +320,11 @@ async fn save_copy(handle: tauri::AppHandle, board: String, id: String) -> Res<S
         std::fs::create_dir_all(&dir).map_err(|x| format!("{}: {x}", dir.display()))?;
         free_name(&dir, &name)
     };
-    std::fs::write(&dest, bytes).map_err(|x| format!("{}: {x}", dest.display()))?;
+    match from {
+        From::File(f) => std::fs::copy(&f, &dest).map(|_| ()),
+        From::Bytes(b) => std::fs::write(&dest, b),
+    }
+    .map_err(|x| format!("{}: {x}", dest.display()))?;
     Ok(dest.display().to_string())
 }
 

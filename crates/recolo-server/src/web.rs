@@ -20,8 +20,12 @@ use tiny_http::{Header, Method, Request, Response, StatusCode};
 
 /// Largest request body (pictures come base64-encoded): 64 MB.
 const MAX_BODY: u64 = 64 << 20;
-/// Files carried by a board (pictures, uploads, things shared from phones) may be bigger.
-const MAX_FILE: u64 = 512 << 20;
+/// Files carried by a board (pictures, uploads, things shared from phones) may be bigger:
+/// $RECOLO_MAX_FILE_MB, or this. 0 means no limit.
+const MAX_FILE_MB: u64 = 4096;
+/// Big files come in parts (x-offset / x-total): proxies cap a single request (Cloudflare: 100 MB),
+/// and a dropped connection only costs one part.
+const MAX_PART: u64 = 64 << 20;
 
 pub struct Server {
     pub store: Store,
@@ -31,6 +35,8 @@ pub struct Server {
     pub oauth: OAuth,
     /// The apps to download (a mirror of a GitHub release), if switched on.
     pub downloads: Option<Arc<crate::downloads::Downloads>>,
+    /// Largest file a board may carry, in bytes.
+    pub max_file: u64,
     hub: Hub,
     /// Boards deleted on some device: id -> when (ms), so other devices drop them too.
     deleted: Mutex<BTreeMap<String, u64>>,
@@ -177,6 +183,44 @@ fn asset_type(name: &str) -> (&'static str, bool) {
     (t, true)
 }
 
+/// A file from the disk, streamed; with a Range header only that piece (seeking in videos, and
+/// devices fetching big files bit by bit).
+fn file_reply(path: &Path, ctype: &str, range: Option<&str>) -> Result<Reply, Reply> {
+    use std::io::{Seek, SeekFrom};
+    let gone = |_| error(404, "no such file");
+    let mut f = fs::File::open(path).map_err(gone)?;
+    let len = f.metadata().map_err(gone)?.len();
+    // "bytes=a-b", "bytes=a-" or "bytes=-n"; several ranges at once: the whole file.
+    let piece = range.and_then(|r| r.trim().strip_prefix("bytes=")).filter(|r| !r.contains(',')).and_then(|r| r.split_once('-')).and_then(|(a, b)| match (a.trim(), b.trim()) {
+        ("", n) => n.parse::<u64>().ok().map(|n| (len.saturating_sub(n), len.saturating_sub(1))),
+        (a, "") => a.parse().ok().map(|a| (a, len.saturating_sub(1))),
+        (a, b) => Some((a.parse().ok()?, b.parse::<u64>().ok()?.min(len.saturating_sub(1)))),
+    });
+    let (code, start, size) = match piece {
+        None => (200, 0, len),
+        Some((a, b)) if a < len && a <= b => (206, a, b - a + 1),
+        Some(_) => return Err(error(416, "nothing there").with_header(header("Content-Range", &format!("bytes */{len}")))),
+    };
+    f.seek(SeekFrom::Start(start)).map_err(gone)?;
+    let body = Box::new(f.take(size)) as Box<dyn Read + Send>;
+    // Always with a length (not "chunked"), so players and downloads know how much comes.
+    let mut r = Response::new(StatusCode(code), vec![header("Content-Type", ctype), header("Accept-Ranges", "bytes")], body, Some(size as usize), None).with_chunked_threshold(usize::MAX);
+    if code == 206 {
+        r = r.with_header(header("Content-Range", &format!("bytes {start}-{}/{len}", start + size - 1)));
+    }
+    Ok(r)
+}
+
+/// Unfinished uploads nobody continued for two days.
+fn drop_old_parts(dir: &Path) {
+    for e in fs::read_dir(dir).into_iter().flatten().flatten() {
+        let old = e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|t| t > Duration::from_secs(2 * 86400));
+        if old && e.file_name().to_string_lossy().starts_with(".part-") {
+            let _ = fs::remove_file(e.path());
+        }
+    }
+}
+
 fn safe_asset(file: &str) -> bool {
     !file.is_empty() && !file.starts_with('.') && !file.contains(['/', '\\'])
 }
@@ -232,7 +276,9 @@ impl Server {
         let deleted_file = store.root().join(".server").join("deleted-boards.json");
         let deleted = fs::read(&deleted_file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
         let oauth = OAuth::open(store.root());
-        Server { store, tokens, web, oauth, downloads: None, hub: Hub::default(), deleted: Mutex::new(deleted), deleted_file }
+        let mb = recolo_core::env("MAX_FILE_MB").and_then(|v| v.trim().parse().ok()).unwrap_or(MAX_FILE_MB);
+        let max_file = if mb == 0 { u64::MAX } else { mb.saturating_mul(1 << 20) };
+        Server { store, tokens, web, oauth, downloads: None, max_file, hub: Hub::default(), deleted: Mutex::new(deleted), deleted_file }
     }
 
     fn header<'a>(req: &'a Request, name: &str) -> Option<&'a str> {
@@ -255,6 +301,55 @@ impl Server {
 
     fn secure(req: &Request) -> bool {
         Self::header(req, "X-Forwarded-Proto").is_some_and(|p| p.eq_ignore_ascii_case("https"))
+    }
+
+    /// Writes a request's body to `part`, straight to the disk. With an `x-offset` header it is one
+    /// part of a bigger file (`x-total` bytes); true once the file is complete.
+    fn receive(&self, req: &mut Request, part: &Path) -> Result<bool, Reply> {
+        let num = |k: &str| Self::header(req, k).and_then(|v| v.trim().parse::<u64>().ok());
+        let (offset, total) = (num("x-offset"), num("x-total"));
+        let too_large = || error(413, &format!("too large: this server takes files up to {} MB (RECOLO_MAX_FILE_MB)", self.max_file >> 20));
+        if total.is_some_and(|t| t > self.max_file) {
+            return Err(too_large());
+        }
+        if offset.is_some() != total.is_some() {
+            return Err(error(400, "x-offset and x-total belong together"));
+        }
+        let io = |e: std::io::Error| error(500, &e.to_string());
+        let dir = part.parent().ok_or_else(|| error(500, "no folder"))?;
+        fs::create_dir_all(dir).map_err(io)?;
+        let start = offset.unwrap_or(0);
+        if start == 0 {
+            drop_old_parts(dir);
+        }
+        let have = if start == 0 { 0 } else { fs::metadata(part).map(|m| m.len()).unwrap_or(0) };
+        if have != start {
+            return Err(json_reply(409, &json!({"error": "a part of the file went missing; send it again", "have": have})));
+        }
+        let max = match total {
+            Some(t) => MAX_PART.min(t.saturating_sub(start)),
+            None => self.max_file,
+        };
+        let mut f = fs::OpenOptions::new().create(true).write(true).append(start != 0).truncate(start == 0).open(part).map_err(io)?;
+        let got = std::io::copy(&mut req.as_reader().take(max.saturating_add(1)), &mut f);
+        match got {
+            Ok(n) if n <= max => Ok(total.is_none_or(|t| start + n == t)),
+            Ok(_) => {
+                drop(f);
+                let _ = fs::remove_file(part);
+                Err(if total.is_some() { error(413, "this part is too large") } else { too_large() })
+            }
+            Err(e) => {
+                // Cut off: keep whole parts only, so the sender can go on from there.
+                let _ = f.set_len(start);
+                Err(error(400, &e.to_string()))
+            }
+        }
+    }
+
+    /// Where a device's unfinished upload waits (names starting with a dot aren't board files).
+    fn part_file(&self, board: &str, device: &str, file: &str) -> PathBuf {
+        self.store.assets_dir(board).join(format!(".part-{}", recolo_core::fingerprint(format!("{device}/{file}").as_bytes())))
     }
 
     fn body(req: &mut Request) -> Result<Vec<u8>, Reply> {
@@ -675,8 +770,7 @@ impl Server {
                 }
                 Store::check_id(id).map_err(core)?;
                 let (ctype, inline) = asset_type(file);
-                let bytes = fs::read(self.store.assets_dir(id).join(file)).map_err(|_| error(404, "no such file"))?;
-                let mut r = reply(200, bytes, ctype)
+                let mut r = file_reply(&self.store.assets_dir(id).join(file), ctype, Self::header(req, "Range"))?
                     .with_header(header("Cache-Control", "private, max-age=31536000, immutable"))
                     .with_header(header("X-Content-Type-Options", "nosniff"))
                     // Opened on its own, a file never runs as part of this site.
@@ -686,39 +780,58 @@ impl Server {
                 }
                 Ok(r)
             }
+            // How much of an unfinished upload is here already, and the largest file taken.
+            (Method::Get, ["boards", id, "assets", file, "part"]) => {
+                if !safe_asset(file) {
+                    return Err(error(400, "bad name"));
+                }
+                Store::check_id(id).map_err(core)?;
+                let have = fs::metadata(self.part_file(id, device, file)).map(|m| m.len()).unwrap_or(0);
+                Ok(json_reply(200, &json!({"have": have, "max": self.max_file})).with_header(header("Cache-Control", "no-store")))
+            }
             (Method::Put, ["boards", id, "assets", file]) => {
                 if !safe_asset(file) {
                     return Err(error(400, "bad name"));
                 }
                 Store::check_id(id).map_err(core)?;
-                let bytes = Self::body_max(req, MAX_FILE)?;
+                let part = self.part_file(id, device, file);
+                if !self.receive(req, &part)? {
+                    return Ok(json_reply(202, &json!({"name": file})));
+                }
                 // Names carry a content fingerprint: a picture that doesn't match it arrived
                 // incomplete (a cut-off upload) and is refused, so the device sends it again.
-                let fp = recolo_core::name_fingerprint(file);
-                if fp.is_some_and(|f| f != recolo_core::fingerprint(&bytes)) {
+                let matches = |p: &Path| recolo_core::name_fingerprint(file).is_none_or(|f| recolo_core::fingerprint_file(p).is_ok_and(|h| h == f));
+                if !matches(&part) {
+                    let _ = fs::remove_file(&part);
                     return Err(error(400, "the picture arrived incomplete (it doesn't match its name); send it again"));
                 }
-                let dir = self.store.assets_dir(id);
-                fs::create_dir_all(&dir).map_err(|e| error(500, &e.to_string()))?;
-                let target = dir.join(file);
+                let target = self.store.assets_dir(id).join(file);
                 // An existing file with that name is the same picture, unless it's a broken copy.
-                let good = fs::read(&target).ok().is_some_and(|old| fp.is_none_or(|f| f == recolo_core::fingerprint(&old)));
-                if !good {
-                    recolo_core::write_atomic(&target, &bytes).map_err(core)?;
+                if target.is_file() && matches(&target) {
+                    let _ = fs::remove_file(&part);
+                } else {
+                    fs::rename(&part, &target).map_err(|e| error(500, &e.to_string()))?;
                     // Devices waiting for this picture fetch it now.
                     self.changed(id);
                 }
                 Ok(json_reply(201, &json!({"name": file})))
             }
-            // The web page uploading a file into a board (headers: x-name URI-encoded, x-x, x-y, x-parent).
+            // The web page uploading a file into a board (headers: x-name URI-encoded, x-x, x-y, x-parent;
+            // big files in parts: x-upload (an id), x-offset, x-total).
             (Method::Post, ["boards", id, "upload"]) => {
                 Store::check_id(id).map_err(core)?;
                 let h = |k: &str| req.headers().iter().find(|x| x.field.as_str().as_str().eq_ignore_ascii_case(k)).map(|x| decode_uri(x.value.as_str()));
                 let name = h("x-name").unwrap_or_else(|| "file".into());
                 let num = |k: &str| h(k).and_then(|v| v.parse::<f64>().ok());
                 let (x, y, parent) = (num("x-x"), num("x-y"), h("x-parent").filter(|p| !p.is_empty()));
-                let bytes = Self::body_max(req, MAX_FILE)?;
-                let c = ops::import_file(&self.store, id, &name, &bytes, x, y, parent, "web").map_err(core)?;
+                let upload = h("x-upload").unwrap_or_else(|| format!("{name}/{:?}", std::thread::current().id()));
+                let part = self.part_file(id, device, &format!("upload/{upload}"));
+                if !self.receive(req, &part)? {
+                    return Ok(json_reply(202, &json!({})));
+                }
+                let done = ops::import_path(&self.store, id, &name, &part, true, x, y, parent, "web");
+                let _ = fs::remove_file(&part);
+                let c = done.map_err(core)?;
                 self.changed(id);
                 Ok(json_reply(200, &serde_json::to_value(c).unwrap_or_default()))
             }

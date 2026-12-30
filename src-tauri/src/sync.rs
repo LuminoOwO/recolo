@@ -147,13 +147,18 @@ impl Sync {
                     let _ = self.0.app.emit("boards-changed", ());
                 }
                 let problems = report.problems.clone();
+                let more = report.more;
                 self.set_status(|s| {
-                    s.state = if problems.is_empty() { "ok" } else { "error" }.into();
+                    s.state = if !problems.is_empty() { "error" } else if more { "syncing" } else { "ok" }.into();
                     s.message = problems.first().cloned().unwrap_or_default();
                     s.last_ok = state.last_ok;
                     s.last = Some(report);
                 });
-                if problems.is_empty() { EVERY } else { Duration::from_secs(60) }
+                match (problems.is_empty(), more) {
+                    (true, true) => Duration::from_millis(200),
+                    (true, false) => EVERY,
+                    _ => Duration::from_secs(60),
+                }
             }
             Err(e) => {
                 let offline = e.contains("connect") || e.contains("not found") || e.contains("in time") || e.contains("unreachable");

@@ -372,26 +372,9 @@ impl Store {
         if bytes.is_empty() {
             return err("the picture is empty");
         }
-        // Pictures get their real type's extension; other files keep theirs (only letters and digits).
-        let ext = picture_ext(bytes)
-            .map(str::to_string)
-            .or_else(|| {
-                Path::new(name_hint)
-                    .extension()
-                    .map(|e| e.to_string_lossy().to_lowercase())
-                    .filter(|e| !e.is_empty() && e.len() <= 10 && e.chars().all(|c| c.is_ascii_alphanumeric()))
-            })
-            .unwrap_or_else(|| "bin".into());
-        let stem = Path::new(name_hint)
-            .file_stem()
-            .map(|s| slug(&s.to_string_lossy()))
-            .filter(|s| !s.is_empty() && s != "board")
-            .unwrap_or_else(|| if picture_ext(bytes).is_some() { "picture".into() } else { "file".into() });
         let dir = self.assets_dir(id);
         fs::create_dir_all(&dir)?;
-        // The name carries a fingerprint of the content: two devices adding different pictures
-        // called "photo.png" can't clash when they sync, and the same picture twice is stored once.
-        let name = format!("{stem}-{}.{ext}", fingerprint(bytes));
+        let name = asset_name(name_hint, bytes, &fingerprint(bytes));
         if !dir.join(&name).exists() {
             write_atomic(&dir.join(&name), bytes)?;
         }
@@ -400,11 +383,39 @@ impl Store {
 
     /// Reads a picture file from disk into the board's assets.
     pub fn import_asset_file(&self, id: &str, path: &Path) -> Result<String> {
-        let bytes = fs::read(path).map_err(|e| Error(format!("{}: {e}", path.display())))?;
-        if picture_ext(&bytes).is_none() {
+        if picture_ext(&file_head(path)?).is_none() {
             return err(format!("{} isn't a picture (png, jpg, gif, webp, svg, bmp)", path.display()));
         }
-        self.import_asset(id, &path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(), &bytes)
+        self.import_asset_path(id, &path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(), path, false)
+    }
+
+    /// `import_asset` for a file on disk of any size: it is never read into memory as a whole.
+    /// `take`: the file is ours to move (a finished upload), not to copy.
+    pub fn import_asset_path(&self, id: &str, name_hint: &str, path: &Path, take: bool) -> Result<String> {
+        Self::check_id(id)?;
+        let at = |e: std::io::Error| Error(format!("{}: {e}", path.display()));
+        let head = file_head(path)?;
+        if head.is_empty() {
+            return err(format!("{name_hint} is empty"));
+        }
+        let name = asset_name(name_hint, &head, &fingerprint_file(path).map_err(at)?);
+        let dir = self.assets_dir(id);
+        fs::create_dir_all(&dir)?;
+        let target = dir.join(&name);
+        if !target.exists() {
+            // Moved in one step when possible; copied beside it first otherwise (another disk).
+            if !(take && fs::rename(path, &target).is_ok()) {
+                let tmp = dir.join(format!(".{name}.{}.tmp", std::process::id()));
+                fs::copy(path, &tmp).and_then(|_| fs::rename(&tmp, &target)).map_err(|e| {
+                    let _ = fs::remove_file(&tmp);
+                    at(e)
+                })?;
+            }
+        }
+        if take {
+            let _ = fs::remove_file(path);
+        }
+        Ok(name)
     }
 
     /// Path of a file in a board's assets (a picture or an uploaded file), if it's there.
@@ -521,14 +532,68 @@ pub fn name_fingerprint(name: &str) -> Option<&str> {
     (fp.len() == 8 && fp.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())).then_some(fp)
 }
 
-/// The 8-hex-digit content fingerprint that picture names carry (`<stem>-<fingerprint>.<ext>`).
-pub fn fingerprint(bytes: &[u8]) -> String {
-    let mut h: u64 = 0xcbf29ce484222325;
+/// The name a file gets in a board's assets. It carries a fingerprint of the content: two devices
+/// adding different pictures called "photo.png" can't clash when they sync, and the same picture
+/// twice is stored once. `head`: the start of the file (its type).
+fn asset_name(name_hint: &str, head: &[u8], fingerprint: &str) -> String {
+    // Pictures get their real type's extension; other files keep theirs (only letters and digits).
+    let ext = picture_ext(head)
+        .map(str::to_string)
+        .or_else(|| {
+            Path::new(name_hint)
+                .extension()
+                .map(|e| e.to_string_lossy().to_lowercase())
+                .filter(|e| !e.is_empty() && e.len() <= 10 && e.chars().all(|c| c.is_ascii_alphanumeric()))
+        })
+        .unwrap_or_else(|| "bin".into());
+    let stem = Path::new(name_hint)
+        .file_stem()
+        .map(|s| slug(&s.to_string_lossy()))
+        .filter(|s| !s.is_empty() && s != "board")
+        .unwrap_or_else(|| if picture_ext(head).is_some() { "picture".into() } else { "file".into() });
+    format!("{stem}-{fingerprint}.{ext}")
+}
+
+/// The first bytes of a file (enough for `picture_ext`).
+pub fn file_head(path: &Path) -> Result<Vec<u8>> {
+    use std::io::Read;
+    let mut head = Vec::new();
+    fs::File::open(path).and_then(|f| f.take(512).read_to_end(&mut head)).map_err(|e| Error(format!("{}: {e}", path.display())))?;
+    Ok(head)
+}
+
+const FNV_START: u64 = 0xcbf29ce484222325;
+
+fn fnv(mut h: u64, bytes: &[u8]) -> u64 {
     for b in bytes {
         h ^= u64::from(*b);
         h = h.wrapping_mul(0x100000001b3);
     }
+    h
+}
+
+fn fold_fnv(h: u64) -> String {
     format!("{:08x}", (h >> 32) as u32 ^ h as u32)
+}
+
+/// The 8-hex-digit content fingerprint that picture names carry (`<stem>-<fingerprint>.<ext>`).
+pub fn fingerprint(bytes: &[u8]) -> String {
+    fold_fnv(fnv(FNV_START, bytes))
+}
+
+/// `fingerprint` of a file, read piece by piece.
+pub fn fingerprint_file(path: &Path) -> std::io::Result<String> {
+    use std::io::Read;
+    let mut f = fs::File::open(path)?;
+    let mut buf = vec![0; 1 << 20];
+    let mut h = FNV_START;
+    loop {
+        let n = f.read(&mut buf)?;
+        if n == 0 {
+            return Ok(fold_fnv(h));
+        }
+        h = fnv(h, &buf[..n]);
+    }
 }
 
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {

@@ -106,6 +106,9 @@ server's address (e.g. `recolo.example.com`; `https://` is added) and that devic
 - Boards that exist on both sides when you connect are merged, not replaced.
 - Pictures sync too. File and folder pins point to paths on the computer that pinned them, so they
   only open there.
+- Large files (videos) travel in parts of 32 MB, so they also get through proxies that cap a request
+  (Cloudflare: 100 MB) and go on after an interruption. A file may have up to 4 GB;
+  `RECOLO_MAX_FILE_MB` changes that (`0`: no limit), e.g. `Environment=RECOLO_MAX_FILE_MB=8192`.
 - Deleting a board deletes it everywhere (each device moves it to its own trash folder, so it can
   be recovered by hand).
 - A dot on the ⚙ button shows the state: green synced, blue syncing, grey offline, amber a problem
