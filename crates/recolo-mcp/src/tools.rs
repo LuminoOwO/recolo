@@ -108,7 +108,7 @@ fn list_all() -> Vec<Value> {
             "pin",
             "Pin something",
             "Add a pin. kind: note (text; '- [ ] x' lines become a checklist), link (url), image (image_path on this computer, or url), \
-file (path), dir (path), folder (title). Lands in the 'From Claude' tray unless x/y, folder or place_on_board is given.",
+file (path), dir (path), folder (title). Lands in the 'From Claude' tray unless x/y, folder, subpin_of or place_on_board is given.",
             json!({
                 "kind": {"type": "string", "enum": ["note", "link", "image", "file", "dir", "folder"]},
                 "title": s("Title shown on the pin"),
@@ -117,6 +117,7 @@ file (path), dir (path), folder (title). Lands in the 'From Claude' tray unless 
                 "path": s("Absolute path of a file or folder on this computer"),
                 "image_path": s("Absolute path of a picture to copy into the board"),
                 "folder": s("Folder (id or title) to put it in"),
+                "subpin_of": s("Pin (id or title) to stick it to: a small pin on that card, which moves and goes along with it"),
                 "color": s("Pushpin colour: red, blue, green, yellow, purple, grey"),
                 "x": n("Board x (with y: place it there)"),
                 "y": n("Board y"),
@@ -127,7 +128,7 @@ file (path), dir (path), folder (title). Lands in the 'From Claude' tray unless 
             &["kind"],
             false,
         ),
-        tool("unpin", "Unpin", "Remove a pin and its lines. A folder's pins stay on the board.", json!({"pin": s("Pin id or title")}), &["pin"], false),
+        tool("unpin", "Unpin", "Remove a pin with its subpins and lines. A folder's pins stay on the board.", json!({"pin": s("Pin id or title")}), &["pin"], false),
         tool(
             "update_pin",
             "Change a pin",
@@ -139,8 +140,8 @@ file (path), dir (path), folder (title). Lands in the 'From Claude' tray unless 
         tool(
             "move_pin",
             "Move a pin",
-            "Move to x/y, into a folder, or out of its folder (out_of_folder). Moving a folder moves its pins too.",
-            json!({"pin": s("Pin id or title"), "x": n(""), "y": n(""), "folder": s("Folder to put it in"), "out_of_folder": b("Take it out of its folder")}),
+            "Move to x/y, into a folder, out of its folder (out_of_folder), or onto another pin as its subpin (subpin_of; moving a subpin anywhere else takes it off). Folders and cards take what's in or on them along.",
+            json!({"pin": s("Pin id or title"), "x": n(""), "y": n(""), "folder": s("Folder to put it in"), "out_of_folder": b("Take it out of its folder"), "subpin_of": s("Pin to stick it to")}),
             &["pin"],
             false,
         ),
@@ -208,6 +209,9 @@ fn pin_json(b: &Board, p: &Pin) -> Value {
     if let Some(f) = p.parent.as_deref().and_then(|f| b.pin(f)) {
         m.insert("folder".into(), json!(format!("{} ({})", f.label(), f.id)));
     }
+    if let Some(h) = p.on.as_deref().and_then(|h| b.pin(h)) {
+        m.insert("subpin_of".into(), json!(format!("{} ({})", h.label(), h.id)));
+    }
     if p.kind == Kind::Folder {
         m.insert("folded".into(), json!(p.folded));
         m.insert("pins_inside".into(), json!(b.descendants(&p.id).len()));
@@ -217,7 +221,7 @@ fn pin_json(b: &Board, p: &Pin) -> Value {
     }
     if b.in_tray(&p.id) {
         m.insert("in_tray".into(), json!(true));
-    } else {
+    } else if p.on.is_none() {
         m.insert("x".into(), json!(p.x));
         m.insert("y".into(), json!(p.y));
     }
@@ -302,7 +306,7 @@ fn find(b: &Board, r: &str) -> recolo_core::Result<String> {
     b.ai_view().find_id(r)
 }
 
-/// Errors unless AI may change this pin (and, for a folder, everything in it).
+/// Errors unless AI may change this pin (and, for a folder, everything in it; for a card, its subpins).
 fn writable(b: &Board, id: &str) -> recolo_core::Result<()> {
     let ro = |p: &str| b.ai_rule(p) != AiRule::Open;
     if ro(id) {
@@ -313,7 +317,19 @@ fn writable(b: &Board, id: &str) -> recolo_core::Result<()> {
         let label = b.pin(id).map(|p| p.label()).unwrap_or_default();
         return Err(recolo_core::Error(format!("the folder '{label}' holds pins the user protected from AI changes")));
     }
+    if b.subs(id).iter().any(|k| ro(k)) {
+        let label = b.pin(id).map(|p| p.label()).unwrap_or_default();
+        return Err(recolo_core::Error(format!("'{label}' has subpins the user protected from AI changes")));
+    }
     Ok(())
+}
+
+/// The pin to stick a subpin to (the card, if a subpin was named); AI must be allowed to change it.
+fn find_host(b: &Board, r: &str) -> recolo_core::Result<String> {
+    let id = find(b, r)?;
+    let host = b.pin(&id).and_then(|p| p.on.clone()).unwrap_or(id);
+    writable(b, &host)?;
+    Ok(host)
 }
 
 fn find_writable(b: &Board, r: &str) -> recolo_core::Result<String> {
@@ -404,6 +420,7 @@ pub fn call_as(store: &Store, name: &str, a: &Value, local_files: bool) -> Resul
                 path: arg(a, "path").map(String::from),
                 color: arg(a, "color").map(String::from),
                 parent: arg(a, "folder").map(String::from),
+                on: arg(a, "subpin_of").map(String::from),
                 x: num(a, "x"),
                 y: num(a, "y"),
                 by: Some("claude".into()),
@@ -423,11 +440,15 @@ pub fn call_as(store: &Store, name: &str, a: &Value, local_files: bool) -> Resul
                 }
             }
             let place = a.get("place_on_board").and_then(Value::as_bool).unwrap_or(false);
-            new.inbox = !place && new.parent.is_none() && new.x.is_none();
+            new.inbox = !place && new.on.is_none() && new.parent.is_none() && new.x.is_none();
             // Into a folder AI may change, checked before copying a picture in.
             if let Some(f) = &new.parent {
                 let b = store.load(&id).map_err(e)?;
                 new.parent = Some(find_writable(&b, f).map_err(e)?);
+            }
+            if let Some(h) = &new.on {
+                let b = store.load(&id).map_err(e)?;
+                new.on = Some(find_host(&b, h).map_err(e)?);
             }
             if let Some(img) = arg(a, "image_path") {
                 new.asset = Some(store.import_asset_file(&id, Path::new(img)).map_err(e)?);
@@ -436,6 +457,9 @@ pub fn call_as(store: &Store, name: &str, a: &Value, local_files: bool) -> Resul
                 .update(&id, |b| {
                     if let Some(f) = &new.parent {
                         writable(b, f)?;
+                    }
+                    if let Some(h) = &new.on {
+                        find_host(b, h)?;
                     }
                     b.add_pin(new)
                 })
@@ -482,6 +506,7 @@ pub fn call_as(store: &Store, name: &str, a: &Value, local_files: bool) -> Resul
         "move_pin" => {
             let pin = req(a, "pin")?.to_string();
             let folder = arg(a, "folder").map(String::from);
+            let host = arg(a, "subpin_of").map(String::from);
             let out = a.get("out_of_folder").and_then(Value::as_bool).unwrap_or(false);
             let (x, y) = (num(a, "x"), num(a, "y"));
             let (b, p) = store.update(&board()?, |b| {
@@ -492,6 +517,11 @@ pub fn call_as(store: &Store, name: &str, a: &Value, local_files: bool) -> Resul
                 if let Some(f) = &folder {
                     let f = find_writable(b, f)?;
                     b.set_parent(&id, Some(&f))?;
+                }
+                if let Some(h) = &host {
+                    let h = find_host(b, h)?;
+                    b.set_on(&id, Some(&h))?;
+                    return Ok(b.pin(&id).cloned().expect("pin"));
                 }
                 if x.is_some() || y.is_some() {
                     let cur = b.pin(&id).cloned().expect("pin");
@@ -606,6 +636,33 @@ mod tests {
         // The other way round: the sub-board is shared, the board around it isn't.
         st.update(&main, |b| { b.set_ai_share(false); Ok(()) }).unwrap();
         assert!(!call(&st, "list_boards", &json!({})).unwrap().to_string().contains(&main));
+    }
+
+    #[test]
+    fn subpins_follow_their_cards_ai_rule() {
+        let d = tempfile::tempdir().unwrap();
+        let st = shared_store(&d);
+        let id = st.resolve(None).unwrap();
+        let card = call(&st, "pin", &json!({"kind": "note", "text": "card", "place_on_board": true})).unwrap()["id"].as_str().unwrap().to_string();
+        let sub = call(&st, "pin", &json!({"kind": "note", "text": "small", "subpin_of": "card"})).unwrap();
+        assert!(sub["subpin_of"].as_str().unwrap().contains(&card) && sub.get("in_tray").is_none(), "{sub}");
+        let sub = sub["id"].as_str().unwrap().to_string();
+        let off = call(&st, "move_pin", &json!({"pin": sub, "x": 900, "y": 900})).unwrap();
+        assert!(off.get("subpin_of").is_none());
+        assert!(call(&st, "move_pin", &json!({"pin": sub, "subpin_of": card})).unwrap()["subpin_of"].is_string());
+        // A protected subpin: its card can't be removed or moved from under it.
+        st.update(&id, |b| b.set_ai(&sub, AiRule::ReadOnly)).unwrap();
+        assert!(call(&st, "unpin", &json!({"pin": card})).is_err());
+        assert!(call(&st, "move_pin", &json!({"pin": card, "x": 5})).is_err());
+        // A read-only card takes no subpins; a hidden one hides those it has.
+        st.update(&id, |b| { b.set_ai(&sub, AiRule::Open)?; b.set_ai(&card, AiRule::ReadOnly) }).unwrap();
+        for (t, a) in [("pin", json!({"kind": "note", "text": "x", "subpin_of": card})), ("pin", json!({"kind": "note", "text": "x", "subpin_of": sub})), ("update_pin", json!({"pin": sub, "text": "y"})), ("move_pin", json!({"pin": sub, "x": 1}))] {
+            assert!(call(&st, t, &a).is_err(), "{t} {a}");
+        }
+        st.update(&id, |b| b.set_ai(&card, AiRule::Hidden)).unwrap();
+        assert!(!call(&st, "get_board", &json!({})).unwrap().to_string().contains("small"));
+        assert!(!call(&st, "search_pins", &json!({"query": "small"})).unwrap().to_string().contains("p2"));
+        assert!(call(&st, "unpin", &json!({"pin": sub})).is_err());
     }
 
     #[test]

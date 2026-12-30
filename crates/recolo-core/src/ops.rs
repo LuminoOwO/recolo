@@ -77,6 +77,10 @@ pub fn update_pin(store: &Store, board: &str, id: &str, patch: PinPatch) -> Resu
 pub fn move_pins(store: &Store, board: &str, moves: &[Move]) -> Result<Change> {
     change(store, board, |b| {
         for m in moves {
+            // A subpin moved together with its card stays on it.
+            if b.pin(&m.id).and_then(|p| p.on.as_ref()).is_some_and(|h| moves.iter().any(|o| &o.id == h)) {
+                continue;
+            }
             b.move_pin(&m.id, m.x, m.y)?;
         }
         Ok(None)
@@ -85,6 +89,11 @@ pub fn move_pins(store: &Store, board: &str, moves: &[Move]) -> Result<Change> {
 
 pub fn set_parent(store: &Store, board: &str, id: &str, folder: Option<&str>) -> Result<Change> {
     change(store, board, |b| Ok(Some(b.set_parent(id, folder)?.id)))
+}
+
+/// Sticks a pin to another one as its subpin (`None`: takes it off).
+pub fn set_on(store: &Store, board: &str, id: &str, host: Option<&str>) -> Result<Change> {
+    change(store, board, |b| Ok(Some(b.set_on(id, host)?.id)))
 }
 
 /// Removes pins into the board's trash (`by`: who, shown in the deletion history).
@@ -328,6 +337,7 @@ pub fn dispatch(store: &Store, caller: Caller, cmd: &str, a: &Value) -> Result<V
         "update_pin" => out(update_pin(store, board()?, s(a, "id")?, de(a, "patch")?)?),
         "move_pins" => out(move_pins(store, board()?, &de::<Vec<Move>>(a, "moves")?)?),
         "set_parent" => out(set_parent(store, board()?, s(a, "id")?, a.get("folder").and_then(Value::as_str))?),
+        "set_on" => out(set_on(store, board()?, s(a, "id")?, a.get("host").and_then(Value::as_str))?),
         "remove_pins" => Ok(serde_json::to_value(remove_pins(store, board()?, &de::<Vec<String>>(a, "ids")?, by)?)?),
         "trash_restore" => out(trash_restore(store, board()?, s(a, "entry")?)?),
         "trash_purge" => out(trash_purge(store, board()?, de::<Option<Vec<String>>>(a, "entries")?.as_deref())?),
@@ -354,7 +364,7 @@ pub fn dispatch(store: &Store, caller: Caller, cmd: &str, a: &Value) -> Result<V
 pub fn commands() -> Value {
     json!([
         "list_boards", "open_board", "create_board", "rename_board", "delete_board", "set_default_board", "make_sub_board", "peek_boards", "set_sub_of", "add_pin", "update_pin",
-        "move_pins", "set_parent", "remove_pins", "trash_restore", "trash_purge", "put_back", "restore", "connect", "disconnect", "fold", "make_folder",
+        "move_pins", "set_parent", "set_on", "remove_pins", "trash_restore", "trash_purge", "put_back", "restore", "connect", "disconnect", "fold", "make_folder",
         "import_image", "link_picture", "add_paths", "search", "set_board_ai", "set_ai", "set_reminder", "reminders"
     ])
 }

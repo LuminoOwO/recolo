@@ -4,6 +4,23 @@ Versions: a release with bug fixes only raises the last number (0.2.0 → 0.2.1)
 bigger changes raise the middle one (0.2.x → 0.3.0). Each version's section here becomes the
 text of its GitHub release.
 
+## [0.18.0] - 2026-12-30
+
+### Added
+- **Subpins:** small pins stuck to another pin. "Add a subpin" in a pin's menu (or M) starts one; Enter finishes it.
+  They move, fold, copy and go along with their card.
+- Any pin can be one, except folders: "Make it a subpin of…" in its menu, then click the card. Links, pictures, files,
+  boards and alarms shrink to one line with a small picture or icon. Checkboxes, reminders and strings keep working.
+- Drag a subpin onto another card to move it there, or onto the cork to make it a pin of its own again. Cards dropped
+  on cards stay cards, so nothing sticks by accident.
+- Command line: `--on` for `recolo add` and `recolo mv`, `recolo mv --off`. AI assistants can add subpins too; what you
+  set for a card's AI access covers its subpins.
+
+Older versions of Recolo show subpins as ordinary pins below their card, so update all devices.
+
+### Fixed
+- Undoing the move of a folder selects only the folder, not everything in it as well.
+
 ## [0.17.0] - 2026-12-30
 
 ### Added

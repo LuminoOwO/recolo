@@ -16,6 +16,8 @@ export interface Pin {
   asset?: string;
   color?: string;
   parent?: string;
+  /** A subpin: the pin it's stuck to (it's drawn on that card and goes along with it). */
+  on?: string;
   folded?: boolean;
   inbox?: boolean;
   by?: string;
@@ -92,6 +94,8 @@ export interface NewPin {
   asset?: string;
   color?: string;
   parent?: string;
+  /** Pin to stick it to, as a subpin. */
+  on?: string;
   x?: number;
   y?: number;
   w?: number;

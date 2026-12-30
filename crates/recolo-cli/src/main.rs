@@ -40,7 +40,7 @@ enum Cmd {
     },
     /// Remove a pin (a folder's pins stay, out of the folder)
     Rm { pin: String },
-    /// Move a pin: to a spot, into a folder or out of it
+    /// Move a pin: to a spot, into a folder or out of it, onto another pin or off it
     Mv {
         pin: String,
         /// x,y on the board
@@ -52,6 +52,12 @@ enum Cmd {
         /// Take it out of its folder
         #[arg(long)]
         out: bool,
+        /// Pin to stick it to, as a subpin (it moves and goes along with that one)
+        #[arg(long, conflicts_with_all = ["at", "into", "out", "off"])]
+        on: Option<String>,
+        /// Take a subpin off its pin
+        #[arg(long)]
+        off: bool,
     },
     /// Change a pin's title, text, url, path or colour
     Edit {
@@ -139,6 +145,9 @@ struct Common {
     /// Folder to put it in
     #[arg(long = "in")]
     into: Option<String>,
+    /// Pin to stick it to, as a subpin
+    #[arg(long, conflicts_with_all = ["into", "at"])]
+    on: Option<String>,
     /// x,y on the board (default: a free spot)
     #[arg(long, value_parser = parse_xy)]
     at: Option<(f64, f64)>,
@@ -363,6 +372,10 @@ fn run(cli: Cli) -> Result<(), String> {
                     AiRule::ReadOnly => " [read-only for AI]",
                     AiRule::Hidden => " [hidden from AI]",
                 };
+                let extra = match p.on.as_deref().and_then(|h| b.pin(h)) {
+                    Some(h) if !tree => format!("{extra}  [on {}]", h.label()),
+                    _ => extra,
+                };
                 let extra = match &p.remind {
                     Some(r) => format!("{extra}  [reminder: {}]", r.describe()),
                     None => extra,
@@ -371,8 +384,11 @@ fn run(cli: Cli) -> Result<(), String> {
             };
             if tree {
                 fn walk(b: &Board, parent: Option<&str>, depth: usize, line: &dyn Fn(&recolo_core::Pin, usize)) {
-                    for p in b.pins.iter().filter(|p| p.parent.as_deref() == parent) {
+                    for p in b.pins.iter().filter(|p| p.parent.as_deref() == parent && p.on.is_none()) {
                         line(p, depth);
+                        for s in b.pins.iter().filter(|s| s.on.as_ref() == Some(&p.id)) {
+                            line(s, depth + 1);
+                        }
                         if p.kind == Kind::Folder {
                             walk(b, Some(&p.id), depth + 1, line);
                         }
@@ -439,6 +455,7 @@ fn run(cli: Cli) -> Result<(), String> {
             if let Some(c) = common {
                 new.title = c.title.unwrap_or_default();
                 new.parent = c.into;
+                new.on = c.on;
                 new.color = c.color;
                 if let Some((x, y)) = c.at {
                     new.x = Some(x);
@@ -458,9 +475,15 @@ fn run(cli: Cli) -> Result<(), String> {
             })?;
             println!("Removed \"{label}\" from {}", b.name);
         }
-        Cmd::Mv { pin, at, into, out } => {
+        Cmd::Mv { pin, at, into, out, on, off } => {
             let (b, id) = update(&mut |b| {
                 let id = b.find_id(&pin)?;
+                if off {
+                    b.set_on(&id, None)?;
+                }
+                if let Some(h) = &on {
+                    b.set_on(&id, Some(h))?;
+                }
                 if out {
                     b.set_parent(&id, None)?;
                 }

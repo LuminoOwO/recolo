@@ -273,6 +273,7 @@ function fitTo(vis: Pin[]) {
 /** Not drawn on the board: inside a folded folder, or inside a folder still waiting in the
  * From Claude tray (its pins wait with it and come along when it's placed). */
 function hidden(p: Pin): boolean {
+  if (p.on && byId(p.on)?.inbox) return true; // its card waits in the tray
   let f = p.parent;
   for (let i = 0; f && i < 64; i++) {
     const fp = byId(f);
@@ -287,29 +288,37 @@ function hidden(p: Pin): boolean {
 function inTray(p: Pin): boolean {
   for (let q: Pin | undefined = p, i = 0; q && i < 64; i++) {
     if (q.inbox) return true;
-    q = q.parent ? byId(q.parent) : undefined;
+    q = q.on || q.parent ? byId((q.on ?? q.parent)!) : undefined;
   }
   return false;
 }
 
 /** Card heights, measured once per drag: reading offsetHeight after moving cards would make the
  * browser lay out the page again on every move. */
-let sizeCache: Map<string, number> | null = null;
+let sizeCache: Map<string, Box> | null = null;
+/** Subpins being dragged off their card: they are where the pointer has them, not on the card. */
+const floating = new Set<string>();
+const subsOf = (id: string) => S.board!.pins.filter((p) => p.on === id);
 
 function rect(p: Pin) {
   if (p.kind === "folder") {
     if (p.folded) return { x: p.x, y: p.y, w: FOLDED_W, h: FOLDED_H };
     return { x: p.x, y: p.y, w: p.w, h: p.h ?? FOLDER_H };
   }
-  let h = sizeCache?.get(p.id);
-  if (h === undefined) {
+  // A card's height; a subpin's place on its card and its size.
+  let m = sizeCache?.get(p.id);
+  if (!m) {
     const el = pinsEl.querySelector<HTMLElement>(`[data-id="${p.id}"]`);
-    h = el ? el.offsetHeight : 120;
-    sizeCache?.set(p.id, h);
+    m = { x: el?.offsetLeft ?? 0, y: el?.offsetTop ?? 0, w: el?.offsetWidth ?? p.w, h: el ? el.offsetHeight : 120 };
+    sizeCache?.set(p.id, m);
   }
-  return { x: p.x, y: p.y, w: p.w, h };
+  const host = p.on ? byId(p.on) : undefined;
+  if (!host) return { x: p.x, y: p.y, w: p.w, h: m.h };
+  return floating.has(p.id) ? { x: p.x, y: p.y, w: m.w, h: m.h } : { x: host.x + m.x, y: host.y + m.y, w: m.w, h: m.h };
 }
 
+/** The middle of a subpin's small pushpin (style.css .minipin). */
+const SUB_PIN = { x: 12, y: 13 };
 /** Where a pin's pushpin is (string ends there). Pins in a folded folder use the folder's. */
 function anchor(id: string): { x: number; y: number; id: string } | null {
   let p = byId(id);
@@ -318,6 +327,14 @@ function anchor(id: string): { x: number; y: number; id: string } | null {
     const f = byId(p.parent!);
     if (!f) break;
     p = f;
+  }
+  const host = p.on ? byId(p.on) : undefined;
+  if (host) {
+    const c = rect(p), x = c.x + SUB_PIN.x, y = c.y + SUB_PIN.y;
+    if (floating.has(p.id)) return { x, y, id: p.id };
+    // It's tilted with its card.
+    const hr = rect(host), a = (tilt(host) * Math.PI) / 180, cx = hr.x + hr.w / 2, cy = hr.y + hr.h / 2;
+    return { x: cx + (x - cx) * Math.cos(a) - (y - cy) * Math.sin(a), y: cy + (x - cx) * Math.sin(a) + (y - cy) * Math.cos(a), id: p.id };
   }
   const w = p.kind === "folder" && p.folded ? FOLDED_W : p.w;
   return { x: p.x + w / 2, y: p.y + 7, id: p.id };
@@ -394,13 +411,31 @@ function tile(p: Pin, head: string): string {
         <div><div class="ttl">${esc(fileName(p))}</div><div class="sub" title="${esc(fileSub(p))}">${esc(fileSub(p))}</div></div></div>`;
 }
 
-function inner(p: Pin): string {
-  const b = S.board!;
+/** The small marks on a pin: AI access, its reminder, pinned by Claude. */
+function badges(p: Pin): { ai: string; rem: string; claude: string } {
   const aiBadge = p.ai === "read_only" ? `<span class="ai-badge" title="AI assistants can read this but not change it${p.kind === "folder" ? " (or anything inside)" : ""}">${icons.lock}</span>`
       : p.ai === "hidden" ? `<span class="ai-badge" title="Hidden from AI assistants${p.kind === "folder" ? " (with everything inside)" : ""}">${icons.eyeOff}</span>` : "";
   const rb = badge(p);
   const remBadge = rb ? `<span class="rem-badge${rb.due ? " due" : ""}" data-remind title="Reminder${p.remind!.repeat ? `, ${esc(rhythm(p.remind!))}` : ""} (click to change)">${icons.alarm}${esc(rb.text)}</span>` : "";
-  const claude = (p.by === "claude" ? `<span class="by-claude" title="Pinned by Claude">${icons.claude}</span>` : "") + aiBadge + remBadge;
+  return { ai: aiBadge, rem: remBadge, claude: p.by === "claude" ? `<span class="by-claude" title="Pinned by Claude">${icons.claude}</span>` : "" };
+}
+
+/** A subpin on its card: its small pushpin, a small picture or icon, and what it says. */
+function subInner(p: Pin): string {
+  const m = badges(p), ref = boardRef(p);
+  const pic = p.asset && (p.kind === "image" || p.kind === "link") ? assetUrlNow(S.board!.id, p.asset) : p.kind === "image" ? p.url ?? "" : "";
+  const icon = pic ? `<img class="sp-pic" src="${esc(pic)}" alt="" draggable="false" loading="lazy"/>`
+    : p.kind === "note" ? "" : `<span class="sp-icon">${ref ? icons.boards : isVideo(p) ? icons.video : p.kind === "link" ? icons.globe : icons[p.kind as "file"]}</span>`;
+  const r = p.remind;
+  const text = p.kind === "note" && !r?.clock ? `${p.title ? `<div class="ttl">${esc(p.title)}</div>` : ""}${p.text || !p.title ? `<div class="body">${noteBody(p)}</div>` : ""}`
+    : `<div class="ttl" title="${esc(p.url ?? p.path ?? "")}">${r?.clock ? `${esc(r.at.slice(11).replace(/^0/, ""))} ${r.off ? "(off) " : ""}` : ""}${esc(p.kind === "file" || p.kind === "dir" ? fileName(p) : label(p))}</div>`;
+  return `<span class="minipin c-${p.color ?? defaultColor[p.kind]}" data-pushpin title="Drag to tie string to another pin"></span>${icon}<div class="sp-text">${text}</div>${m.claude}${m.ai}${r?.clock ? "" : m.rem}`;
+}
+
+function inner(p: Pin): string {
+  const b = S.board!;
+  const { ai: aiBadge, rem: remBadge, claude: byClaude } = badges(p);
+  const claude = byClaude + aiBadge + remBadge;
   const pushpin = `<span class="pushpin c-${p.color ?? defaultColor[p.kind]}" data-pushpin title="Drag to tie string to another pin"></span>`;
   switch (p.kind) {
     case "note":
@@ -568,6 +603,35 @@ function folderContents(id: string): [ContentKind, number][] {
 }
 
 const rendered = new Map<string, string>(); // pin id → render key
+const renderKey = (p: Pin) => JSON.stringify([p.on, p.updated, p.title, p.text, p.url, p.path, p.asset, p.color, p.folded, p.w, p.h, p.by, p.kind === "folder" ? JSON.stringify(folderContents(p.id)) : loadingLinks.has(p.id), boardRef(p) ? [peeks.get(boardRef(p)!), boardName(boardRef(p)!)] : 0, p.remind ? [p.remind, badge(p), p.remind.clock && alarmCard(p)] : 0]);
+const marks = (p: Pin) => `${S.selected.has(p.id) ? " selected" : ""}${S.connectFrom === p.id || sticking?.includes(p.id) ? " connect-from" : ""}`;
+
+/** Draws a card's subpins in it, below its content. */
+function renderSubs(el: HTMLElement, subs: Pin[]) {
+  let box = el.querySelector<HTMLElement>(":scope > .subs");
+  el.classList.toggle("has-subs", subs.length > 0);
+  if (!subs.length) return box?.remove();
+  if (!box) el.append((box = h("div", { class: "subs" })));
+  const have = new Map(([...box.children] as HTMLElement[]).map((c) => [c.dataset.id!, c]));
+  subs.forEach((p, i) => {
+    let c = have.get(p.id);
+    have.delete(p.id);
+    if (!c) {
+      c = h("div", { "data-id": p.id });
+      rendered.delete(p.id);
+    }
+    if (box!.children[i] !== c) box!.insertBefore(c, box!.children[i] ?? null);
+    const key = renderKey(p);
+    if (rendered.get(p.id) !== key) {
+      c.innerHTML = subInner(p);
+      rendered.set(p.id, key);
+    }
+    c.className = `subpin k-${p.kind}${marks(p)}`;
+    c.dataset.color = p.color ?? defaultColor[p.kind];
+    if (!floating.has(p.id)) c.style.translate = "";
+  });
+  for (const c of have.values()) c.remove();
+}
 
 function render() {
   const b = S.board;
@@ -575,7 +639,11 @@ function render() {
   $("board-name").textContent = b.name;
   document.title = `${b.name} — Recolo`;
   const keep = new Set<string>();
-  const vis = b.pins.filter((p) => !p.inbox && !hidden(p));
+  const shown = b.pins.filter((p) => !p.inbox && !hidden(p));
+  // Subpins are drawn in their card.
+  const vis = shown.filter((p) => !p.on);
+  const subs = new Map<string, Pin[]>();
+  for (const p of shown) if (p.on) subs.set(p.on, [...(subs.get(p.on) ?? []), p]);
   // Unfolded folders underneath, deeper ones above their parents; then the rest.
   vis.sort((a, c) => {
     const fa = a.kind === "folder" && !a.folded ? 0 : 1, fc = c.kind === "folder" && !c.folded ? 0 : 1;
@@ -583,29 +651,31 @@ function render() {
   });
   vis.forEach((p, i) => {
     keep.add(p.id);
-    let el = pinsEl.querySelector<HTMLElement>(`[data-id="${p.id}"]`);
-    const key = JSON.stringify([p.updated, p.title, p.text, p.url, p.path, p.asset, p.color, p.folded, p.w, p.h, p.by, p.kind === "folder" ? JSON.stringify(folderContents(p.id)) : loadingLinks.has(p.id), boardRef(p) ? [peeks.get(boardRef(p)!), boardName(boardRef(p)!)] : 0, p.remind ? [p.remind, badge(p), p.remind.clock && alarmCard(p)] : 0]);
+    let el = pinsEl.querySelector<HTMLElement>(`:scope > [data-id="${p.id}"]`);
+    const key = renderKey(p);
     if (!el) {
       el = h("div", { "data-id": p.id });
       pinsEl.append(el);
     }
     if (rendered.get(p.id) !== key) {
+      const box = el.querySelector(":scope > .subs");
       el.innerHTML = inner(p);
+      if (box) el.append(box);
       rendered.set(p.id, key);
     }
-    el.className = `pin k-${p.kind}${boardRef(p) ? " k-board" : ""}${p.folded ? " folded" : ""}${S.selected.has(p.id) ? " selected" : ""}${S.connectFrom === p.id ? " connect-from" : ""}`;
+    el.className = `pin k-${p.kind}${boardRef(p) ? " k-board" : ""}${p.folded ? " folded" : ""}${marks(p)}`;
     el.dataset.color = p.color ?? defaultColor[p.kind];
+    renderSubs(el, subs.get(p.id) ?? []);
     place(el, p);
     // Unfolded folders lie under the string; everything else on top of it.
     el.style.zIndex = String(p.kind === "folder" && !p.folded ? i + 1 : 1000 + i);
   });
   for (const el of [...pinsEl.children] as HTMLElement[]) {
     const id = el.dataset.id!;
-    if (!keep.has(id)) {
-      el.remove();
-      rendered.delete(id);
-    }
+    if (!keep.has(id)) el.remove();
   }
+  for (const p of shown) keep.add(p.id);
+  for (const id of rendered.keys()) if (!keep.has(id)) rendered.delete(id);
   for (const id of [...S.selected]) if (!keep.has(id)) S.selected.delete(id);
   drawStrings();
   const fresh = b.pins.map((p) => boardRef(p)).filter((r): r is string => !!r && !peeks.has(r));
@@ -621,6 +691,7 @@ function render() {
 }
 
 function place(el: HTMLElement, p: Pin) {
+  if (p.on) return; // its card says where
   el.style.translate = "";
   el.style.left = `${p.x}px`;
   el.style.top = `${p.y}px`;
@@ -850,14 +921,14 @@ function paintStrings(mode: "all" | "live") {
   let out = "", tags = "", hits = "";
   // Labels keep off the cards (open folder windows don't count: strings inside them cross them anyway)
   // and off each other.
-  const obstacles: Box[] = b.pins.filter((p) => !p.inbox && !hidden(p) && !(p.kind === "folder" && !p.folded)).map(rect);
+  const obstacles: Box[] = b.pins.filter((p) => !p.inbox && !p.on && !hidden(p) && !(p.kind === "folder" && !p.folded)).map(rect);
   // Strings on top that cross text are faded there (Settings → Board): a mask that's dark over each
   // line of text, blurred so the string fades out gradually instead of breaking off. The selected
   // string stays fully visible. While dragging, the cards that move don't fade the strings that stay
   // (they're drawn again on drop), and the moving strings use what was measured before the drag.
   let lines: TextLines[] = [];
   if (stringMode === "top" && grid.fade && groups.size && mode !== "live") {
-    lines = textLines(b.pins.filter((p) => !p.inbox && !hidden(p)));
+    lines = textLines(b.pins.filter((p) => !p.inbox && !p.on && !hidden(p)));
   }
   const settling = settle && performance.now() < settle.until ? settle : (settle = null);
   let fade = "";
@@ -1036,6 +1107,7 @@ function stepLabel(st: Step): string {
     }
   }
   if ([...keys].every((k) => k === "x" || k === "y")) return "move";
+  if (keys.has("on")) return "subpin";
   if (keys.has("parent")) return "move into folder";
   if (keys.has("folded")) return "fold";
   if (keys.has("color") && keys.size === 1) return "colour";
@@ -1100,7 +1172,7 @@ async function applySnap(target: Snap) {
   const edges = [...target.edges.values()].filter(Boolean) as Edge[];
   const dropEdges = [...target.edges].filter(([, v]) => !v).map(([k]) => k);
   const r = await run(() => api.putBack(b, pins, dropPins, edges, dropEdges), { record: false });
-  if (r) select(pins.filter((p) => !p.inbox && !hidden(p)).map((p) => p.id));
+  if (r) select(topLevel(pins.filter((p) => !p.inbox && !hidden(p)).map((p) => p.id)));
   return !!r;
 }
 
@@ -1130,6 +1202,7 @@ function setBoard(b: Board) {
   if (!newBoard && S.board && b.rev < S.board.rev) return; // an older answer
   S.board = b;
   S.base = structuredClone(b);
+  floating.clear();
   updateTrash();
   if (newBoard) {
     undoButtons();
@@ -1200,7 +1273,7 @@ async function addNote(at = centre(), parent?: string) {
   if (r?.pin) {
     freshNotes.set(r.pin.id, key);
     select([r.pin.id]);
-    requestAnimationFrame(() => editNote(r.pin!.id));
+    editNote(r.pin.id);
   }
 }
 
@@ -1359,15 +1432,17 @@ function select(ids: string[], add = false) {
   if (!add) S.selected.clear();
   for (const id of ids) S.selected.add(id);
   S.edge = null;
-  for (const el of pinsEl.children as HTMLCollectionOf<HTMLElement>) el.classList.toggle("selected", S.selected.has(el.dataset.id!));
+  for (const el of pinsEl.querySelectorAll<HTMLElement>("[data-id]")) el.classList.toggle("selected", S.selected.has(el.dataset.id!));
   edgeTools();
   svg.querySelectorAll(".string.sel").forEach((x) => x.classList.remove("sel"));
 }
 
-/** Selected pins minus those whose folder is selected too (the folder takes them along). */
+/** Selected pins minus those whose folder or card is selected too (it takes them along). */
 function topLevel(ids: string[]): string[] {
   const set = new Set(ids);
   return ids.filter((id) => {
+    const on = byId(id)?.on;
+    if (on && set.has(on)) return false;
     let f = byId(id)?.parent;
     while (f) {
       if (set.has(f)) return false;
@@ -1379,15 +1454,17 @@ function topLevel(ids: string[]): string[] {
 
 function editNote(id: string) {
   const p = byId(id);
-  const el = pinsEl.querySelector<HTMLElement>(`[data-id="${id}"] .paper`);
+  const el = pinsEl.querySelector<HTMLElement>(p?.on ? `.subpin[data-id="${id}"]` : `[data-id="${id}"] .paper`);
   if (!p || !el) return;
-  const ta = h("textarea", { class: "note-edit", "aria-label": "Note text", placeholder: "Write here.  - [ ] makes a checkbox" });
+  const ta = h("textarea", { class: "note-edit", "aria-label": "Note text", placeholder: p.on ? "Subpin" : "Write here.  - [ ] makes a checkbox" });
   ta.value = p.text ?? "";
-  el.querySelector(".body")!.replaceWith(ta);
+  const body = el.querySelector(".body");
+  if (body) body.replaceWith(ta);
+  else el.querySelector(".sp-text")?.append(ta);
   ta.focus();
   const grow = () => {
     ta.style.height = "auto";
-    ta.style.height = `${Math.max(90, ta.scrollHeight)}px`;
+    ta.style.height = `${Math.max(p.on ? 26 : 90, ta.scrollHeight + 2)}px`;
   };
   grow();
   ta.addEventListener("input", grow);
@@ -1398,17 +1475,70 @@ function editNote(id: string) {
     rendered.delete(id);
     const merge = freshNotes.get(id);
     freshNotes.delete(id);
-    if (save && ta.value !== (p.text ?? "")) run(() => api.updatePin(S.board!.id, id, { text: ta.value }), { merge });
+    // A subpin left empty goes again.
+    if (p.on && !p.title && !(save ? ta.value : p.text ?? "").trim()) run(() => api.removePins(S.board!.id, [id]), { merge });
+    else if (save && ta.value !== (p.text ?? "")) run(() => api.updatePin(S.board!.id, id, { text: ta.value }), { merge });
     else if (!save && !p.text && !p.title) run(() => api.removePins(S.board!.id, [id]), { merge });
     else render();
   };
   ta.addEventListener("blur", () => finish(true));
+  // Enter ends a subpin. (Phone keyboards may still be composing the word: then only the line break
+  // itself says that it was Enter.)
+  let shift = false;
+  if (p.on)
+    ta.addEventListener("beforeinput", (e) => {
+      if (shift || (e.inputType !== "insertLineBreak" && e.inputType !== "insertParagraph")) return;
+      e.preventDefault();
+      finish(true);
+    });
   ta.addEventListener("keydown", (e) => {
     e.stopPropagation();
+    shift = e.shiftKey;
     if (e.key === "Escape") finish(false);
-    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) finish(true);
+    if (e.key === "Enter" && !e.isComposing && (e.ctrlKey || e.metaKey || (p.on && !e.shiftKey))) {
+      e.preventDefault();
+      finish(true);
+    }
   });
   ta.addEventListener("pointerdown", (e) => e.stopPropagation());
+}
+
+/** A new subpin on a pin (or beside the subpin `id`), ready to write in. */
+async function addSub(id: string) {
+  const p = byId(id);
+  if (!p || p.kind === "folder") return;
+  const key = `sub${Date.now()}${Math.random()}`;
+  const r = await run(() => api.addPin(S.board!.id, { kind: "note", text: "", on: p.on ?? id }), { merge: key });
+  if (!r?.pin) return;
+  freshNotes.set(r.pin.id, key);
+  select([r.pin.id]);
+  editNote(r.pin.id);
+}
+
+/** Pins waiting for a click on the pin they become subpins of. */
+let sticking: string[] | null = null;
+function startStick(ids: string[]) {
+  if (S.connect) stopConnect();
+  sticking = ids;
+  document.getElementById("connect-bar")?.remove();
+  const bar = h("div", { id: "connect-bar", class: "hud", role: "status" }, `<span>${touchUi() ? "Tap" : "Click"} the pin to stick ${ids.length === 1 ? "it" : "them"} to</span><button>Cancel</button>`);
+  bar.querySelector("button")!.addEventListener("click", stopStick);
+  document.body.append(bar);
+  render();
+}
+function stopStick() {
+  sticking = null;
+  document.getElementById("connect-bar")?.remove();
+  render();
+}
+async function stickTo(host: string) {
+  const ids = sticking!, b = S.board!.id;
+  const to = byId(host)?.on ?? host;
+  if (byId(to)?.kind === "folder") return toast("Subpins go on the other pins, not on folders");
+  stopStick();
+  await grouped(async () => {
+    for (const id of ids) if (id !== to && byId(id)?.on !== to) await run(() => api.setOn(b, id, to));
+  });
 }
 
 async function editPin(id: string) {
@@ -1692,7 +1822,10 @@ function pinMenu(id: string, x: number, y: number) {
       const n = S.board!.edges.filter((e) => e.from === id || e.to === id).length;
       return n ? { label: n === 1 ? "Cut its string" : `Cut its ${n} strings`, run: () => cutStrings(id) } : null;
     })(),
-    p.parent ? { label: "Take out of folder", run: () => run(() => api.setParent(b, id, null)) } : null,
+    p.kind !== "folder" ? { label: "Add a subpin", icon: icons.subpin, hint: keyHint("subpin"), run: () => addSub(id) } : null,
+    p.on ? { label: "Take it off the card", run: () => run(() => api.setOn(b, id, null)) } : null,
+    p.kind !== "folder" ? { label: p.on ? "Move to another pin…" : "Make it a subpin of…", run: () => startStick(topLevel([...S.selected]).filter((i) => byId(i)?.kind !== "folder")) } : null,
+    p.parent && !p.on ? { label: "Take out of folder", run: () => run(() => api.setParent(b, id, null)) } : null,
     S.selected.size > 1 ? { label: `Folder around ${S.selected.size} pins…`, icon: icons.newFolder, hint: keyHint("folder"), run: newFolder } : null,
     { divider: true },
     ...aiItems(id),
@@ -1981,7 +2114,7 @@ async function goToPin(board: string, id: string) {
     if (q?.folded) shown = q;
   }
   select([shown.id]);
-  fitTo([shown]);
+  fitTo([byId(shown.on ?? "") ?? shown]);
   if (shown !== p) toast(`It's in the folded folder "${label(shown)}"`, "info", { label: "Unfold", run: () => run(() => api.fold(S.board!.id, shown.id, false)).then(() => select([p.id])) });
 }
 
@@ -2117,6 +2250,7 @@ function connectBar() {
   document.body.append(bar);
 }
 function startConnect(from?: string, once = false) {
+  sticking = null;
   if (stringMode === "hidden") setStringMode("top");
   S.connect = true;
   S.connectFrom = from ?? null;
@@ -2200,12 +2334,14 @@ function stringMenu(edgeId: string, x: number, y: number) {
 // ---------- pointer handling ----------
 type Drag =
   | { kind: "pan"; sx: number; sy: number; vx: number; vy: number; armed?: boolean }
-  | { kind: "pins"; sx: number; sy: number; start: Map<string, { x: number; y: number }>; moved: boolean; id: string; additive: boolean }
+  | { kind: "pins"; tick?: HTMLInputElement | null; sx: number; sy: number; start: Map<string, { x: number; y: number }>; moved: boolean; id: string; additive: boolean }
   | { kind: "string"; from: string; sx: number; sy: number }
   | { kind: "resize"; id: string; sx: number; sy: number; w: number; h: number }
   | { kind: "box"; sx: number; sy: number; add: boolean };
 
 let drag: Drag | null = null;
+/** A pin on screen: a card, or a subpin on one. */
+const CARD = ".pin, .subpin";
 const pointers = new Map<number, { x: number; y: number }>();
 let pinch: { d: number; z: number; cx: number; cy: number } | null = null;
 let longPress = 0;
@@ -2215,7 +2351,8 @@ let spaceDown = false;
 
 function interactive(t: EventTarget | null) {
   // Buttons on the board (Unfold, the string's Label / Cut bar, a folder's fold button) handle their own clicks.
-  return t instanceof Element && !!t.closest("input, textarea, a, select, label, button, [contenteditable], [data-remind], video[controls]");
+  // (A checkbox's text on a subpin is most of that pin: it can be dragged by it; pointerup ticks it.)
+  return t instanceof Element && !t.closest(".subpin .check label") && !!t.closest("input, textarea, a, select, label, button, [contenteditable], [data-remind], video[controls]");
 }
 
 plane.addEventListener("pointerdown", (e) => {
@@ -2254,11 +2391,16 @@ plane.addEventListener("pointerdown", (e) => {
     render();
     return;
   }
-  const pinEl = t.closest?.(".pin") as HTMLElement | null;
+  const pinEl = t.closest?.(CARD) as HTMLElement | null;
   const id = pinEl?.dataset.id;
   capture(e.pointerId);
   if (id && S.connect) {
     connectClick(id);
+    return;
+  }
+  if (sticking) {
+    if (id) stickTo(id);
+    else stopStick();
     return;
   }
   // A string started from a pushpin, then a click on the cork: never mind.
@@ -2292,13 +2434,15 @@ plane.addEventListener("pointerdown", (e) => {
     for (const sid of topLevel([...S.selected])) {
       moving.add(sid);
       const sp = byId(sid);
-      if (sp?.kind === "folder") descendants(sid).forEach((k) => moving.add(k.id));
+      (sp?.kind === "folder" ? descendants(sid) : subsOf(sid)).forEach((k) => moving.add(k.id));
     }
     for (const mid of moving) {
       const mp = byId(mid);
-      if (mp) start.set(mid, { x: mp.x, y: mp.y });
+      // (A subpin dragged by itself starts where it is on its card.)
+      if (mp) start.set(mid, mp.on && !moving.has(mp.on) ? { x: Math.round(rect(mp).x), y: Math.round(rect(mp).y) } : { x: mp.x, y: mp.y });
     }
-    drag = { kind: "pins", sx: e.clientX, sy: e.clientY, start, moved: false, id, additive: e.shiftKey || e.ctrlKey || e.metaKey };
+    const tick = t.closest(".subpin .check label")?.parentElement?.querySelector("input");
+    drag = { kind: "pins", tick, sx: e.clientX, sy: e.clientY, start, moved: false, id, additive: e.shiftKey || e.ctrlKey || e.metaKey };
     if (e.pointerType !== "mouse") {
       longPress = window.setTimeout(() => {
         if (drag?.kind === "pins" && !drag.moved) {
@@ -2394,7 +2538,16 @@ function dragMove(e: PointerEvent) {
   switch (drag.kind) {
     case "pins": {
       if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 4) return;
-      if (!drag.moved) sizeCache ??= new Map();
+      if (!drag.moved) {
+        sizeCache ??= new Map();
+        for (const id of drag.start.keys()) {
+          const p = byId(id);
+          if (!p?.on || drag.start.has(p.on)) continue;
+          rect(p); // its size, while it's on the card
+          floating.add(id);
+          pinsEl.querySelector(`[data-id="${p.on}"]`)?.classList.add("sub-out");
+        }
+      }
       const { dx, dy } = dragDelta(drag, e);
       drag.moved = true;
       clearTimeout(longPress);
@@ -2403,8 +2556,12 @@ function dragMove(e: PointerEvent) {
         if (!p) continue;
         p.x = Math.round(s.x + dx);
         p.y = Math.round(s.y + dy);
+        if (p.on && !floating.has(id)) continue; // moves with its card
         const el = pinsEl.querySelector<HTMLElement>(`[data-id="${id}"]`);
-        if (el) {
+        if (el && p.on) {
+          el.style.translate = `${p.x - s.x}px ${p.y - s.y}px`;
+          el.classList.add("dragging");
+        } else if (el) {
           // Moved by the compositor (translate), not by layout: left/top stay until the drop.
           el.style.translate = `${p.x - parseFloat(el.style.left || "0")}px ${p.y - parseFloat(el.style.top || "0")}px`;
           el.classList.add("dragging");
@@ -2462,7 +2619,7 @@ function dragDelta(d: { sx: number; sy: number; start: Map<string, { x: number; 
       // Only the cards next to it: the same folder (or the board), not moving, on the board.
       const parent = byId(d.id)?.parent ?? null;
       const others = S.board!.pins
-        .filter((p) => (p.parent ?? null) === parent && !d.start.has(p.id) && !p.inbox && !hidden(p))
+        .filter((p) => (p.parent ?? null) === parent && !p.on && !d.start.has(p.id) && !p.inbox && !hidden(p))
         .map(rect);
       const r = smartSnap(block, others, SNAP_PX / S.view.z);
       if (r.dx !== null) (dx = Math.round(dx + r.dx)), (snapX = true);
@@ -2503,9 +2660,33 @@ function dropFolder(sx: number, sy: number, dragged: string, keepSelected = fals
   return hits[0] ?? null;
 }
 
+/** The card under the pointer, for dropping a subpin on. */
+function dropCard(sx: number, sy: number, moving: Map<string, unknown>): Pin | null {
+  for (const el of document.elementsFromPoint(sx, sy)) {
+    const sub = el.closest<HTMLElement>(".subpin"), card = el.closest<HTMLElement>(".pin");
+    if (!card || !pinsEl.contains(card) || (sub && floating.has(sub.dataset.id!))) continue;
+    const p = byId(card.dataset.id!);
+    if (!p || moving.has(p.id) || (p.kind === "folder" && !p.folded)) continue;
+    return p.kind === "folder" ? null : p;
+  }
+  return null;
+}
+
+/** Subpins dragged off their card are back on it. */
+function endFloat() {
+  for (const id of floating) {
+    const p = byId(id), was = S.base?.pins.find((q) => q.id === id);
+    if (p && was) Object.assign(p, { x: was.x, y: was.y });
+  }
+  floating.clear();
+  pinsEl.querySelectorAll(".sub-out").forEach((x) => x.classList.remove("sub-out"));
+}
+
 function highlightDrop(sx: number, sy: number, dragged: string) {
-  const f = dropFolder(sx, sy, dragged);
+  const card = floating.has(dragged) && drag?.kind === "pins" ? dropCard(sx, sy, drag.start) : null;
+  const f = card ? null : dropFolder(sx, sy, dragged);
   pinsEl.querySelectorAll(".drop-target").forEach((x) => x.classList.remove("drop-target"));
+  if (card && card.id !== byId(dragged)?.on) pinsEl.querySelector(`[data-id="${card.id}"]`)?.classList.add("drop-target");
   if (f && f.id !== byId(dragged)?.parent) pinsEl.querySelector(`[data-id="${f.id}"]`)?.classList.add("drop-target");
 }
 
@@ -2539,6 +2720,8 @@ plane.addEventListener("pointerup", async (e) => {
       if (!d.moved) {
         // A plain click (no drag) on one pin of a multi-selection selects just that pin.
         if (!d.additive && S.selected.size > 1) select([d.id]);
+        const tick = d.tick;
+        if (tick) return tick.click();
         const now = Date.now();
         if (lastClick.id === d.id && now - lastClick.t < 400) {
           lastClick = { id: "", t: 0 };
@@ -2554,25 +2737,33 @@ plane.addEventListener("pointerup", async (e) => {
           const p = byId(id);
           if (p) Object.assign(p, s);
         }
+        endFloat();
+        render();
         removeSelected();
         break;
       }
       const roots = topLevel([...S.selected]).filter((id) => d.start.has(id));
       const { dx, dy } = dragDelta(d, e);
       showGuides([]);
-      const moves = roots.map((id) => ({ id, x: d.start.get(id)!.x + dx, y: d.start.get(id)!.y + dy }));
+      // Subpins: onto the card they're dropped on; elsewhere they become pins of their own.
+      const card = roots.some((id) => floating.has(id)) ? dropCard(e.clientX, e.clientY, d.start) : null;
+      const stuck = card ? roots.filter((id) => floating.has(id)) : [];
+      const free = roots.filter((id) => !stuck.includes(id));
+      const moves = free.map((id) => ({ id, x: d.start.get(id)!.x + dx, y: d.start.get(id)!.y + dy }));
       const target = dropFolder(e.clientX, e.clientY, d.id);
       await grouped(async () => {
-        const r = await run(() => api.movePins(b, moves));
-        if (!r) return;
+        for (const id of stuck) if (byId(id)?.on !== card!.id) await run(() => api.setOn(b, id, card!.id));
+        if (!moves.length || !(await run(() => api.movePins(b, moves)))) return;
         // Into a folder, or out of the one it was in.
-        for (const id of roots) {
+        for (const id of free) {
           const p = byId(id);
           if (!p) continue;
           if (target && target.id !== p.parent) await run(() => api.setParent(b, id, target.id));
           else if (!target && p.parent) await run(() => api.setParent(b, id, null));
         }
       });
+      endFloat();
+      render();
       break;
     }
     case "pan": {
@@ -2594,7 +2785,7 @@ plane.addEventListener("pointerup", async (e) => {
     case "string": {
       rubber = null;
       drawStrings();
-      const el = document.elementFromPoint(e.clientX, e.clientY)?.closest(".pin") as HTMLElement | null;
+      const el = document.elementFromPoint(e.clientX, e.clientY)?.closest(CARD) as HTMLElement | null;
       const to = el?.dataset.id;
       if (to && to !== d.from) toggleString(d.from, to);
       else if (Math.hypot(e.clientX - d.sx, e.clientY - d.sy) < 5) startConnect(d.from, true); // a click on the pushpin
@@ -2612,7 +2803,7 @@ plane.addEventListener("pointerup", async (e) => {
       const a = toWorld(Math.min(e.clientX, d.sx), Math.min(e.clientY, d.sy));
       const c = toWorld(Math.max(e.clientX, d.sx), Math.max(e.clientY, d.sy));
       const ids = S.board.pins
-        .filter((p) => !p.inbox && !hidden(p))
+        .filter((p) => !p.inbox && !p.on && !hidden(p))
         .filter((p) => {
           const r = rect(p);
           return r.x >= a.x && r.y >= a.y && r.x + r.w <= c.x && r.y + r.h <= c.y;
@@ -2655,6 +2846,8 @@ plane.addEventListener("pointercancel", (e) => {
         el.classList.remove("dragging");
       }
     }
+    endFloat();
+    render();
   }
   if (drag?.kind === "resize") {
     const p = byId(drag.id), el = pinsEl.querySelector<HTMLElement>(`[data-id="${drag.id}"]`);
@@ -2685,10 +2878,10 @@ plane.addEventListener("wheel", (e) => {
 
 plane.addEventListener("contextmenu", (e) => {
   e.preventDefault();
-  if (interactive(e.target)) return;
+  if (interactive(e.target) && !(e.target as Element).closest("label")) return;
   const hit = (e.target as Element).closest?.("path.hit, g.tag") as SVGElement | null;
   if (hit) return stringMenu(hit.dataset.edges!.split(" ")[0], e.clientX, e.clientY);
-  const id = ((e.target as Element).closest(".pin") as HTMLElement | null)?.dataset.id;
+  const id = ((e.target as Element).closest(CARD) as HTMLElement | null)?.dataset.id;
   if (id) pinMenu(id, e.clientX, e.clientY);
   else planeMenu(e.clientX, e.clientY);
 });
@@ -2706,7 +2899,7 @@ function showSettings(tab?: string) {
   openSettings((s) => {
     settings = s;
     // Re-check the videos that couldn't play, with the new settings.
-    pinsEl.querySelectorAll<HTMLElement>(".vid.failed").forEach((v) => videoFailed((v.closest(".pin") as HTMLElement).dataset.id!));
+    pinsEl.querySelectorAll<HTMLElement>(".vid.failed").forEach((v) => videoFailed((v.closest(CARD) as HTMLElement).dataset.id!));
   }, tab);
 }
 
@@ -2804,14 +2997,14 @@ api.getSettings().then((s) => (settings = s)).catch(() => {});
 pinsEl.addEventListener("error", (e) => {
   if (!(e.target instanceof HTMLVideoElement)) return;
   e.target.closest(".vid")?.classList.add("failed");
-  const id = (e.target.closest(".pin") as HTMLElement | null)?.dataset.id;
+  const id = (e.target.closest(CARD) as HTMLElement | null)?.dataset.id;
   if (id) videoFailed(id);
 }, true);
 
 // Some formats play as sound only, without an error.
 pinsEl.addEventListener("loadedmetadata", (e) => {
   if (!(e.target instanceof HTMLVideoElement) || e.target.videoWidth) return;
-  const vid = e.target.closest(".vid"), id = (e.target.closest(".pin") as HTMLElement | null)?.dataset.id;
+  const vid = e.target.closest(".vid"), id = (e.target.closest(CARD) as HTMLElement | null)?.dataset.id;
   vid?.classList.add("nopic");
   if (id) videoFailed(id);
 }, true);
@@ -2820,14 +3013,18 @@ pinsEl.addEventListener("loadedmetadata", (e) => {
 pinsEl.addEventListener("change", (e) => {
   const t = e.target as HTMLInputElement;
   if (t.type === "checkbox" && t.dataset.line) {
-    const id = (t.closest(".pin") as HTMLElement).dataset.id!;
+    const id = (t.closest(CARD) as HTMLElement).dataset.id!;
     toggleCheck(id, Number(t.dataset.line), t.checked);
   }
-  if (t.dataset.alarm !== undefined) switchAlarm((t.closest(".pin") as HTMLElement).dataset.id!, t.checked);
+  if (t.dataset.alarm !== undefined) switchAlarm((t.closest(CARD) as HTMLElement).dataset.id!, t.checked);
 });
+// (Ticked by pointerup, see interactive().)
+pinsEl.addEventListener("click", (e) => {
+  if (e.isTrusted && (e.target as Element).closest(".subpin .check label")) e.preventDefault();
+}, true);
 pinsEl.addEventListener("click", (e) => {
   const t = e.target as Element;
-  const id = (t.closest(".pin") as HTMLElement | null)?.dataset.id;
+  const id = (t.closest(CARD) as HTMLElement | null)?.dataset.id;
   if (!id) return;
   if (t.closest("[data-fold]")) run(() => api.fold(S.board!.id, id, true));
   if (t.closest("[data-remind]")) remindPin(id);
@@ -2861,11 +3058,11 @@ const typing = (t: EventTarget | null) => t instanceof HTMLInputElement || t ins
 /** Arrow keys move the selection; a burst of presses is one save and one undo step. */
 let nudgeTimer = 0;
 function nudge(dx: number, dy: number) {
-  const ids = topLevel([...S.selected]);
+  const ids = topLevel([...S.selected]).filter((id) => !byId(id)?.on); // (subpins stay on their card)
   const moved = new Set<string>();
   for (const id of ids) {
     moved.add(id);
-    if (byId(id)?.kind === "folder") descendants(id).forEach((k) => moved.add(k.id));
+    (byId(id)?.kind === "folder" ? descendants(id) : subsOf(id)).forEach((k) => moved.add(k.id));
   }
   for (const id of moved) {
     const p = byId(id);
@@ -2892,10 +3089,13 @@ async function duplicate() {
   const made: string[] = [];
   await grouped(async () => {
     for (const p of src) {
-      const r = await run(() =>
-        api.addPin(b, { kind: p.kind, title: p.title, text: p.text, url: p.url, path: p.path, asset: p.asset, color: p.color, parent: p.parent, x: p.x + 24, y: p.y + 24, w: p.w, remind: p.remind?.clock ? p.remind : undefined }),
-      );
-      if (r?.pin) made.push(r.pin.id);
+      const copy = (q: Pin, at: Partial<NewPin>) =>
+        run(() => api.addPin(b, { kind: q.kind, title: q.title, text: q.text, url: q.url, path: q.path, asset: q.asset, color: q.color, w: q.w, remind: q.remind?.clock ? q.remind : undefined, ...at }));
+      const subs = subsOf(p.id);
+      const r = await copy(p, p.on ? { on: p.on } : { parent: p.parent, x: p.x + 24, y: p.y + 24 });
+      if (!r?.pin) continue;
+      made.push(r.pin.id);
+      for (const q of subs) await copy(q, { on: r.pin.id });
     }
   });
   select(made);
@@ -2989,6 +3189,7 @@ function cancelDrag(): boolean {
       const p = byId(id);
       if (p) Object.assign(p, st);
     }
+    endFloat();
     pinsEl.querySelectorAll(".dragging, .drop-target").forEach((x) => x.classList.remove("dragging", "drop-target"));
   } else if (d.kind === "resize") {
     const p = byId(d.id);
@@ -3021,6 +3222,7 @@ document.addEventListener("keydown", (e) => {
     closeMenu();
     closeDialog();
     if (S.connect) stopConnect();
+    else if (sticking) stopStick();
     else if (boardsOpen) toggleBoards(false);
     else if (trayOpen) toggleTray(false);
     else select([]);
@@ -3082,7 +3284,8 @@ const ACTIONS: Record<string, () => unknown> = {
   remind: () => (S.selected.size === 1 ? remindPin([...S.selected][0]) : S.selected.size ? false : addAlarm()),
   menu: () => keyMenu(),
   duplicate: () => duplicate(),
-  all: () => select(S.board!.pins.filter((p) => !p.inbox && !hidden(p)).map((p) => p.id)),
+  subpin: () => (S.selected.size === 1 ? addSub([...S.selected][0]) : false),
+  all: () => select(S.board!.pins.filter((p) => !p.inbox && !p.on && !hidden(p)).map((p) => p.id)),
   zoomin: () => zoomAt(innerWidth / 2, innerHeight / 2, 1.2),
   zoomout: () => zoomAt(innerWidth / 2, innerHeight / 2, 1 / 1.2),
   fit: () => fit(),
@@ -3429,7 +3632,7 @@ function renderTray() {
       <p class="tray-hint">Claude pinned these. Drag one onto the board, or place them all.</p>
       <ul class="tray-list">${pins.map((p) => `<li data-id="${p.id}" title="Drag onto the board">
         <span class="mi-icon">${icons[p.kind === "folder" ? "dir" : p.kind] ?? ""}</span>
-        <span class="tl-label">${esc(label(p))}${p.kind === "folder" && descendants(p.id).length ? ` <small>(${descendants(p.id).length} pin${descendants(p.id).length === 1 ? "" : "s"} inside)</small>` : ""}</span>
+        <span class="tl-label">${esc(label(p))}${p.kind === "folder" && descendants(p.id).length ? ` <small>(${descendants(p.id).length} pin${descendants(p.id).length === 1 ? "" : "s"} inside)</small>` : subsOf(p.id).length ? ` <small>(+${subsOf(p.id).length})</small>` : ""}</span>
         <button data-place="${p.id}">Place</button><button data-drop="${p.id}" aria-label="Discard" title="Discard">✕</button></li>`).join("")}</ul>
       <section class="dlg-buttons"><button data-all>Place all</button></section>
     </div>`;
@@ -3577,7 +3780,7 @@ document.addEventListener("load", (e) => {
   if (img.parentElement?.classList.contains("shot")) img.classList.toggle("whole", img.naturalWidth < img.naturalHeight * 1.3);
   // Animated GIFs get a pause button; ones the user paused show their still frame again.
   const btn = img.parentElement?.querySelector<HTMLButtonElement>("[data-gif]");
-  const id = (img.closest(".pin") as HTMLElement | null)?.dataset.id;
+  const id = (img.closest(CARD) as HTMLElement | null)?.dataset.id;
   if (!btn || !id || !S.board) return;
   const board = S.board.id;
   const asset = byId(id)?.asset;

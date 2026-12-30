@@ -233,6 +233,10 @@ impl Store {
     pub fn peek(&self, id: &str) -> Result<Peek> {
         let b = self.load(id)?;
         let shown = |p: &Pin| {
+            // Subpins are too small to see here.
+            if p.on.is_some() {
+                return false;
+            }
             let mut up = p.parent.as_deref().and_then(|f| b.pin(f));
             for _ in 0..64 {
                 match up {

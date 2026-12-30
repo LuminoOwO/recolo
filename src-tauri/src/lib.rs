@@ -120,6 +120,11 @@ fn move_pins(app: State<App>, board: String, moves: Vec<Move>) -> Res<Change> {
 }
 
 #[tauri::command]
+fn set_on(app: State<App>, board: String, id: String, host: Option<String>) -> Res<Change> {
+    ops::set_on(&app.store, &board, &id, host.as_deref()).map_err(e)
+}
+
+#[tauri::command]
 fn set_parent(app: State<App>, board: String, id: String, folder: Option<String>) -> Res<Change> {
     ops::set_parent(&app.store, &board, &id, folder.as_deref()).map_err(e)
 }
@@ -1022,6 +1027,7 @@ pub fn run() {
             update_pin,
             move_pins,
             set_parent,
+            set_on,
             remove_pins,
             trash_restore,
             trash_purge,

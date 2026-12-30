@@ -71,6 +71,8 @@ pub const FOLDED_H: f64 = 120.0;
 pub const FOLDER_H: f64 = 320.0;
 /// Height of an unfolded folder's title bar.
 pub const FOLDER_BAR: f64 = 34.0;
+/// How much taller a subpin makes its card (estimated).
+const SUB_H: f64 = 34.0;
 
 /// Pushpin colours (also usable as tags).
 pub const COLORS: [&str; 6] = ["red", "blue", "green", "yellow", "purple", "grey"];
@@ -174,6 +176,10 @@ pub struct Pin {
     /// The folder this pin is in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<String>,
+    /// A subpin: the pin this one is stuck to. It's drawn on that card and moves, folds and goes
+    /// along with it; `x`/`y` only matter to versions that don't know subpins.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on: Option<String>,
     /// Folders only: folded away into one card.
     #[serde(default, skip_serializing_if = "is_false")]
     pub folded: bool,
@@ -396,6 +402,8 @@ pub struct NewPin {
     pub color: Option<String>,
     /// Folder id or title to put it in.
     pub parent: Option<String>,
+    /// Pin id or title to stick it to, as a subpin.
+    pub on: Option<String>,
     pub x: Option<f64>,
     pub y: Option<f64>,
     pub w: Option<f64>,
@@ -563,6 +571,98 @@ impl Board {
         out
     }
 
+    /// The subpins stuck to a pin, in the order they were made.
+    pub fn subs(&self, id: &str) -> Vec<String> {
+        self.pins.iter().filter(|p| p.on.as_deref() == Some(id)).map(|p| p.id.clone()).collect()
+    }
+
+    /// What moves along with a pin: a folder's pins, a card's subpins.
+    fn carried(&self, id: &str) -> Vec<String> {
+        match self.pin(id) {
+            Some(p) if p.kind == Kind::Folder => self.descendants(id),
+            _ => self.subs(id),
+        }
+    }
+
+    fn shift(&mut self, ids: &[String], dx: f64, dy: f64) {
+        if dx == 0.0 && dy == 0.0 {
+            return;
+        }
+        let now = now_ms();
+        for p in self.pins.iter_mut().filter(|p| ids.contains(&p.id)) {
+            p.x += dx;
+            p.y += dy;
+            p.updated = now;
+        }
+    }
+
+    /// The space a pin takes with its subpins (estimated).
+    fn space(&self, p: &Pin) -> Rect {
+        let mut r = p.rect();
+        if p.kind != Kind::Folder {
+            r.h += SUB_H * self.subs(&p.id).len() as f64;
+        }
+        r
+    }
+
+    /// The pin a subpin of `reference` would be stuck to (subpins don't have subpins: then it's
+    /// the card that one is on).
+    fn find_host(&self, reference: &str) -> Result<String> {
+        let p = self.find(reference)?;
+        if p.kind == Kind::Folder {
+            return err(format!("'{}' is a folder: subpins go on the other kinds of pins", p.label()));
+        }
+        Ok(p.on.clone().unwrap_or_else(|| p.id.clone()))
+    }
+
+    /// Sticks a pin to another one as its subpin (its own subpins move over with it), or takes it
+    /// off again (`None`: it gets a free spot beside the card).
+    pub fn set_on(&mut self, id: &str, host: Option<&str>) -> Result<Pin> {
+        let cur = self.pin(id).ok_or_else(|| Error(format!("no pin '{id}'")))?.clone();
+        let host = host.map(|h| self.find_host(h)).transpose()?;
+        if host == cur.on {
+            return Ok(cur);
+        }
+        let Some(host) = host else {
+            let old = cur.on.as_deref().and_then(|h| self.pin(h)).cloned();
+            self.pin_mut(id)?.on = None;
+            if let Some(h) = old {
+                let (hr, r) = (h.rect(), cur.rect());
+                let (x, y) = self.free_spot(h.parent.as_deref(), r.w, r.h, hr.x + hr.w + 30.0, hr.y, hr.x + hr.w + 900.0);
+                let p = self.pin_mut(id)?;
+                (p.x, p.y, p.inbox) = (x.round(), y.round(), h.inbox);
+                if let Some(f) = &h.parent {
+                    self.grow_folder(f);
+                }
+            }
+            let p = self.pin_mut(id)?;
+            p.updated = now_ms();
+            return Ok(p.clone());
+        };
+        if cur.kind == Kind::Folder {
+            return err("a folder can't be a subpin");
+        }
+        if host == id {
+            return err("a pin can't be stuck to itself");
+        }
+        let h = self.pin(&host).cloned().expect("host exists");
+        let mut ids = vec![id.to_string()];
+        ids.extend(self.subs(id));
+        for i in ids {
+            let at = self.space(&h);
+            let p = self.pin_mut(&i)?;
+            p.on = Some(host.clone());
+            p.parent = h.parent.clone();
+            p.inbox = false;
+            (p.x, p.y) = (h.x, (at.y + at.h + 10.0).round());
+            p.updated = now_ms();
+        }
+        if let Some(f) = &h.parent {
+            self.grow_folder(f);
+        }
+        Ok(self.pin(id).cloned().expect("pin exists"))
+    }
+
     /// Whether the pin is hidden inside a folded folder (at any level).
     pub fn hidden(&self, id: &str) -> bool {
         let mut cur = self.pin(id).and_then(|p| p.parent.clone());
@@ -587,8 +687,8 @@ impl Board {
         let others: Vec<Rect> = self
             .pins
             .iter()
-            .filter(|p| !p.inbox && p.parent.as_deref() == parent && Some(p.id.as_str()) != parent)
-            .map(|p| p.rect())
+            .filter(|p| !p.inbox && p.on.is_none() && p.parent.as_deref() == parent && Some(p.id.as_str()) != parent)
+            .map(|p| self.space(p))
             .collect();
         let step = 20.0;
         let mut y = sy;
@@ -613,7 +713,7 @@ impl Board {
         for _ in 0..64 {
             match cur {
                 Some(p) if p.inbox => return true,
-                Some(p) => cur = p.parent.as_deref().and_then(|f| self.pin(f)),
+                Some(p) => cur = p.on.as_deref().or(p.parent.as_deref()).and_then(|f| self.pin(f)),
                 None => return false,
             }
         }
@@ -625,9 +725,16 @@ impl Board {
         let kind = new.kind.ok_or_else(|| Error("a new pin needs a kind".into()))?;
         let color = check_color(&new.color)?;
         let remind = new.remind.clone().map(Remind::checked).transpose()?;
-        let parent = match new.parent.as_deref().map(str::trim) {
+        let on = match new.on.as_deref().map(str::trim) {
             None | Some("") => None,
-            Some(r) => Some(self.find_folder(r)?),
+            Some(_) if kind == Kind::Folder => return err("a folder can't be a subpin"),
+            Some(r) => Some(self.find_host(r)?),
+        };
+        let host = on.as_deref().and_then(|h| self.pin(h)).cloned();
+        let parent = match (&host, new.parent.as_deref().map(str::trim)) {
+            (Some(h), _) => h.parent.clone(),
+            (None, None | Some("")) => None,
+            (None, Some(r)) => Some(self.find_folder(r)?),
         };
         match kind {
             Kind::Link if new.url.as_deref().map(str::trim).unwrap_or("").is_empty() => return err("a link pin needs a url"),
@@ -642,8 +749,12 @@ impl Board {
         }
         let w = new.w.unwrap_or(kind.default_w()).clamp(60.0, 4000.0);
         let h = if kind == Kind::Folder { Some(new.h.unwrap_or(FOLDER_H).clamp(80.0, 4000.0)) } else { None };
-        let inbox = new.inbox && parent.is_none() && new.x.is_none() && new.y.is_none();
+        let inbox = new.inbox && on.is_none() && parent.is_none() && new.x.is_none() && new.y.is_none();
         let (x, y) = match (new.x, new.y) {
+            _ if host.is_some() => {
+                let r = self.space(host.as_ref().expect("host"));
+                (r.x, r.y + r.h + 10.0)
+            }
             (Some(x), Some(y)) => (x, y),
             _ if inbox => (0.0, 0.0),
             _ => {
@@ -661,6 +772,7 @@ impl Board {
                     asset: None,
                     color: None,
                     parent: None,
+                    on: None,
                     folded: false,
                     inbox: false,
                     by: None,
@@ -698,6 +810,7 @@ impl Board {
             asset: new.asset.and_then(opt),
             color,
             parent,
+            on,
             folded: false,
             inbox,
             by: new.by.and_then(opt),
@@ -715,7 +828,7 @@ impl Board {
 
     /// Makes an unfolded folder's frame big enough for its pins.
     fn grow_folder(&mut self, folder: &str) {
-        let kids: Vec<Rect> = self.pins.iter().filter(|p| p.parent.as_deref() == Some(folder)).map(|p| p.rect()).collect();
+        let kids: Vec<Rect> = self.pins.iter().filter(|p| p.parent.as_deref() == Some(folder) && p.on.is_none()).map(|p| self.space(p)).collect();
         if let Ok(f) = self.pin_mut(folder) {
             let (w0, h0) = (f.w, f.h);
             let mut h = f.h.unwrap_or(FOLDER_H);
@@ -739,7 +852,7 @@ impl Board {
         if patch.asset.as_deref().is_some_and(|a| a.starts_with('.') || a.contains(['/', '\\'])) {
             return err("that isn't the name of a picture in this board");
         }
-        let (dx, dy, is_folder);
+        let (dx, dy);
         {
             let p = self.pin_mut(id)?;
             if let Some(t) = patch.title {
@@ -778,25 +891,17 @@ impl Board {
             p.x = nx;
             p.y = ny;
             p.updated = now_ms();
-            is_folder = p.kind == Kind::Folder;
             if p.kind == Kind::Folder && p.title.is_empty() {
                 p.title = "Folder".into();
             }
         }
-        if is_folder && (dx != 0.0 || dy != 0.0) {
-            for kid in self.descendants(id) {
-                if let Ok(k) = self.pin_mut(&kid) {
-                    k.x += dx;
-                    k.y += dy;
-                    k.updated = now_ms();
-                }
-            }
-        }
+        self.shift(&self.carried(id), dx, dy);
         Ok(self.pin(id).cloned().expect("pin exists"))
     }
 
-    /// Moves a pin (and, for a folder, everything in it).
+    /// Moves a pin (and, for a folder, everything in it). A subpin comes off its card.
     pub fn move_pin(&mut self, id: &str, x: f64, y: f64) -> Result<Pin> {
+        self.pin_mut(id)?.on = None;
         self.update_pin(id, PinPatch { x: Some(x), y: Some(y), inbox: Some(false), ..Default::default() })
     }
 
@@ -812,6 +917,8 @@ impl Board {
             }
             None => None,
         };
+        // Putting a subpin somewhere takes it off its card.
+        self.set_on(id, None)?;
         let cur = self.pin(id).ok_or_else(|| Error(format!("no pin '{id}'")))?.clone();
         if cur.parent == folder {
             return Ok(cur);
@@ -846,14 +953,11 @@ impl Board {
             p.y += dy;
             p.updated = now_ms();
         }
-        if cur.kind == Kind::Folder && (dx != 0.0 || dy != 0.0) {
-            for kid in self.descendants(id) {
-                if let Ok(k) = self.pin_mut(&kid) {
-                    k.x += dx;
-                    k.y += dy;
-                    k.updated = now_ms();
-                }
-            }
+        self.shift(&self.carried(id), dx, dy);
+        for k in self.subs(id) {
+            let k = self.pin_mut(&k)?;
+            k.parent = folder.clone();
+            k.updated = now_ms();
         }
         if let Some(f) = folder {
             self.grow_folder(&f);
@@ -872,11 +976,17 @@ impl Board {
 
     /// Makes a folder around existing pins (or an empty one at a free spot).
     pub fn make_folder(&mut self, name: &str, pins: &[String], by: Option<String>) -> Result<Pin> {
-        let ids: Vec<String> = pins.iter().map(|r| self.find_id(r)).collect::<Result<_>>()?;
+        let mut ids: Vec<String> = pins.iter().map(|r| self.find_id(r)).collect::<Result<_>>()?;
+        // Subpins go in with their card; one picked without it comes off.
+        let picked = ids.clone();
+        ids.retain(|i| !self.pin(i).and_then(|p| p.on.as_ref()).is_some_and(|h| picked.contains(h)));
+        for id in &ids {
+            self.set_on(id, None)?;
+        }
         if ids.is_empty() {
             return self.add_pin(NewPin { kind: Some(Kind::Folder), title: name.into(), by, ..Default::default() });
         }
-        let rects: Vec<Rect> = ids.iter().filter_map(|i| self.pin(i)).map(|p| p.rect()).collect();
+        let rects: Vec<Rect> = ids.iter().filter_map(|i| self.pin(i)).map(|p| self.space(p)).collect();
         let x0 = rects.iter().map(|r| r.x).fold(f64::MAX, f64::min) - 16.0;
         let y0 = rects.iter().map(|r| r.y).fold(f64::MAX, f64::min) - 16.0 - FOLDER_BAR;
         let x1 = rects.iter().map(|r| r.x + r.w).fold(f64::MIN, f64::max) + 16.0;
@@ -894,7 +1004,8 @@ impl Board {
             by,
             ..Default::default()
         })?;
-        for id in &ids {
+        let subs: Vec<String> = ids.iter().flat_map(|i| self.subs(i)).collect();
+        for id in ids.iter().chain(&subs) {
             let p = self.pin_mut(id)?;
             p.parent = Some(folder.id.clone());
             p.inbox = false;
@@ -903,7 +1014,8 @@ impl Board {
         Ok(self.pin(&folder.id).cloned().expect("folder exists"))
     }
 
-    /// Removes a pin and its lines. A folder's pins move out to where the folder was.
+    /// Removes a pin and its lines. A folder's pins move out to where the folder was, a card's
+    /// subpins become ordinary pins (`trash_pins` takes them along).
     pub fn remove_pin(&mut self, id: &str) -> Result<Pin> {
         let idx = self.pins.iter().position(|p| p.id == id).ok_or_else(|| Error(format!("no pin '{id}'")))?;
         let gone = self.pins.remove(idx);
@@ -914,6 +1026,10 @@ impl Board {
                 p.updated = now;
             }
         }
+        for p in self.pins.iter_mut().filter(|p| p.on.as_deref() == Some(id)) {
+            p.on = None;
+            p.updated = now;
+        }
         self.deleted.insert(gone.id.clone(), now);
         for e in self.edges.iter().filter(|e| e.from == id || e.to == id) {
             self.deleted.insert(e.id.clone(), now);
@@ -922,14 +1038,23 @@ impl Board {
         Ok(gone)
     }
 
-    /// Removes pins (a folder's pins move out to where it was) and keeps them in the trash as one
+    /// Removes pins with their subpins (a folder's pins move out to where it was) and keeps them in the trash as one
     /// entry. Returns what went, with the folders' pins as they were inside (for undo).
     pub fn trash_pins(&mut self, ids: &[String], by: &str) -> Result<(Vec<Pin>, Vec<Edge>)> {
         let mut pins = Vec::new();
         let mut edges: Vec<Edge> = Vec::new();
         let mut kids_inside = Vec::new();
         let mut kids = std::collections::BTreeMap::new();
+        // Subpins first, while they're still on their card.
+        let mut all: Vec<String> = Vec::new();
         for id in ids {
+            for i in self.subs(id).into_iter().chain([id.clone()]) {
+                if !all.contains(&i) {
+                    all.push(i);
+                }
+            }
+        }
+        for id in &all {
             if self.pin(id).is_none() {
                 continue;
             }
@@ -1249,14 +1374,14 @@ impl Board {
         Ok(p.clone())
     }
 
-    /// The strictest AI rule on a pin and the folders around it.
+    /// The strictest AI rule on a pin, the card it's stuck to and the folders around it.
     pub fn ai_rule(&self, id: &str) -> AiRule {
         let mut rule = AiRule::Open;
         let mut cur = self.pin(id);
         for _ in 0..64 {
             let Some(p) = cur else { break };
             rule = rule.max(p.ai);
-            cur = p.parent.as_deref().and_then(|f| self.pin(f));
+            cur = p.on.as_deref().or(p.parent.as_deref()).and_then(|f| self.pin(f));
         }
         rule
     }
@@ -1281,6 +1406,33 @@ impl Board {
         for p in self.pins.iter_mut() {
             if p.parent.as_ref().is_some_and(|f| !folders.contains(f) || *f == p.id) {
                 p.parent = None;
+            }
+        }
+        // Subpins: on a card that exists and isn't one itself, and wherever that card is.
+        if self.pins.iter().any(|p| p.on.is_some()) {
+            let on: std::collections::HashMap<String, String> = self
+                .pins
+                .iter()
+                .filter(|p| p.kind != Kind::Folder)
+                .filter_map(|p| Some((p.id.clone(), p.on.clone().filter(|h| ids.contains(h) && !folders.contains(h))?)))
+                .collect();
+            let root = |id: &str| {
+                let mut cur = on.get(id)?;
+                for _ in 0..64 {
+                    match on.get(cur) {
+                        Some(up) => cur = up,
+                        None => return Some(cur.clone()),
+                    }
+                }
+                None // stuck to each other in a circle
+            };
+            let parents: std::collections::HashMap<String, Option<String>> = self.pins.iter().map(|p| (p.id.clone(), p.parent.clone())).collect();
+            for p in self.pins.iter_mut().filter(|p| p.on.is_some()) {
+                p.on = root(&p.id);
+                if let Some(h) = &p.on {
+                    p.parent = parents.get(h).cloned().flatten();
+                    p.inbox = false;
+                }
             }
         }
         self.edges.retain(|e| ids.contains(&e.from) && ids.contains(&e.to) && e.from != e.to);
@@ -1322,5 +1474,116 @@ mod tests {
         // An arrow from the future is a plain string, not a broken board.
         let e: Edge = serde_json::from_str(r#"{"id":"e1","from":"a","to":"b","arrow":"wavy"}"#).unwrap();
         assert!(e.arrow.is_none());
+    }
+
+    fn note(b: &mut Board, t: &str, on: Option<&str>) -> String {
+        b.add_pin(NewPin { kind: Some(Kind::Note), text: t.into(), on: on.map(String::from), ..Default::default() }).unwrap().id
+    }
+
+    #[test]
+    fn subpins_go_where_their_card_goes() {
+        let mut b = Board::new("b", "B");
+        let card = note(&mut b, "card", None);
+        assert!(!serde_json::to_string(&b).unwrap().contains("\"on\""), "boards without subpins are saved as before");
+        let (s1, s2) = (note(&mut b, "one", Some("card")), note(&mut b, "two", Some("one")));
+        assert_eq!(b.pin(&s2).unwrap().on.as_deref(), Some(card.as_str()), "on a subpin means on its card");
+        let was = b.pin(&s1).unwrap().clone();
+        let c = b.pin(&card).unwrap().clone();
+        assert!(was.y > c.y && was.x == c.x, "older versions show it below the card");
+        b.move_pin(&card, c.x + 100.0, c.y + 50.0).unwrap();
+        assert_eq!((b.pin(&s1).unwrap().x, b.pin(&s1).unwrap().y), (was.x + 100.0, was.y + 50.0));
+        // Into a folder, and moved with it (once, not twice).
+        let f = b.make_folder("F", &[card.clone(), s1.clone()], None).unwrap();
+        assert!([&card, &s1, &s2].iter().all(|i| b.pin(i).unwrap().parent.as_ref() == Some(&f.id)));
+        assert_eq!(b.pin(&s1).unwrap().on.as_ref(), Some(&card), "picked together, it stays on");
+        let y = b.pin(&s1).unwrap().y;
+        b.move_pin(&f.id, f.x, f.y + 10.0).unwrap();
+        assert_eq!(b.pin(&s1).unwrap().y, y + 10.0);
+        b.set_folded(&f.id, true).unwrap();
+        assert!(b.hidden(&s1));
+        b.set_parent(&card, None).unwrap();
+        assert!(!b.hidden(&s1) && b.pin(&s2).unwrap().parent.is_none());
+        // A folder makes room for them.
+        let (g, h0) = { let g = b.make_folder("G", &[card.clone()], None).unwrap(); (g.id, g.h.unwrap()) };
+        for t in ["3", "4", "5"] { note(&mut b, t, Some(&card)); }
+        assert!(b.pin(&g).unwrap().h.unwrap() > h0 + 60.0);
+        b.remove_pin(&g).unwrap();
+        // Off the card: by hand, by moving it, by putting it in a folder.
+        let off = b.set_on(&s1, None).unwrap();
+        assert!(off.on.is_none() && !b.space(b.pin(&card).unwrap()).overlaps(&off.rect(), 0.0));
+        b.set_on(&s1, Some(&card)).unwrap();
+        assert!(b.move_pin(&s1, 5.0, 6.0).unwrap().on.is_none());
+        b.set_on(&s1, Some(&card)).unwrap();
+        let p = b.set_parent(&s1, Some(&f.id)).unwrap();
+        assert!(p.on.is_none() && p.parent == Some(f.id.clone()));
+        // Sticking a card with subpins to another takes them over; folders don't take part.
+        let other = note(&mut b, "other", None);
+        b.set_on(&card, Some(&other)).unwrap();
+        assert!(b.subs(&other).starts_with(&[card.clone(), s2.clone()]) && b.subs(&card).is_empty());
+        assert!(b.set_on(&f.id, Some(&other)).is_err() && b.set_on(&other, Some(&f.id)).is_err() && b.set_on(&other, Some(&other)).is_err());
+        assert!(b.set_on(&other, Some(&card)).is_err(), "not on its own subpin");
+    }
+
+    #[test]
+    fn subpins_are_trashed_and_restored_with_their_card() {
+        let mut b = Board::new("b", "B");
+        let card = note(&mut b, "card", None);
+        let sub = note(&mut b, "sub", Some(&card));
+        let other = note(&mut b, "other", None);
+        b.connect(&sub, &other, None).unwrap();
+        let before = b.clone();
+        let (gone, edges) = b.trash_pins(&[card.clone()], "app").unwrap();
+        assert_eq!((gone.len(), edges.len(), b.pins.len(), b.trash.len()), (2, 1, 1, 1));
+        assert!(gone.iter().any(|p| p.id == sub && p.on.as_ref() == Some(&card)));
+        let entry = b.trash[0].id.clone();
+        b.restore_trash(&entry).unwrap();
+        assert_eq!(b.subs(&card), vec![sub.clone()]);
+        assert_eq!(b.edges.len(), 1);
+        // Undo in the app.
+        let (gone, edges) = b.trash_pins(&[card.clone(), sub.clone()], "app").unwrap();
+        assert_eq!(gone.len(), 2);
+        b.put_back(gone, &[], edges, &[]);
+        assert_eq!((b.subs(&card), b.pins.len(), b.trash.len()), (vec![sub.clone()], before.pins.len(), 0));
+        // A version without subpins removes only the card: the subpin stays, as an ordinary pin.
+        b.remove_pin(&card).unwrap();
+        assert!(b.pin(&sub).unwrap().on.is_none());
+    }
+
+    #[test]
+    fn subpins_survive_syncing_and_nonsense() {
+        let mut a = Board::new("b", "B");
+        let (x, y, z) = (note(&mut a, "x", None), note(&mut a, "y", None), note(&mut a, "z", None));
+        let mut b = a.clone();
+        // At the same time: y onto x here, x onto z there.
+        a.set_on(&y, Some(&x)).unwrap();
+        b.set_on(&x, Some(&z)).unwrap();
+        let (mut m, mut n) = (a.clone(), b.clone());
+        m.merge(&b);
+        n.merge(&a);
+        assert_eq!(m.pins, n.pins, "both devices end up the same");
+        let mut subs = m.subs(&z);
+        subs.sort();
+        let mut want = vec![x.clone(), y.clone()];
+        want.sort();
+        assert_eq!(subs, want);
+        // Onto each other: neither, rather than both lost.
+        for p in m.pins.iter_mut() {
+            p.on = if p.id == x { Some(y.clone()) } else if p.id == y { Some(x.clone()) } else { Some("gone".into()) };
+        }
+        m.repair();
+        assert!(m.pins.iter().all(|p| p.on.is_none()));
+    }
+
+    #[test]
+    fn a_cards_ai_rule_covers_its_subpins() {
+        let mut b = Board::new("b", "B");
+        let card = note(&mut b, "card", None);
+        let sub = note(&mut b, "secret", Some(&card));
+        b.set_ai(&card, AiRule::Hidden).unwrap();
+        assert_eq!(b.ai_rule(&sub), AiRule::Hidden);
+        assert!(b.ai_view().pins.is_empty());
+        b.set_ai(&card, AiRule::Open).unwrap();
+        b.set_ai(&sub, AiRule::Hidden).unwrap();
+        assert_eq!(b.ai_view().pins.len(), 1);
     }
 }

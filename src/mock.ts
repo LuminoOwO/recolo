@@ -76,10 +76,17 @@ function addPin(b: Board, n: NewPin): Pin {
   // Like recolo-core: the tray only for pins without a folder or a spot (they sit at 0,0 there);
   // without a spot, a pin in a folder goes inside the folder.
   const inbox = !!n.inbox && !n.parent && n.x == null;
+  if (n.on) {
+    const host = b.pins.find((x) => x.id === n.on)!;
+    n = { ...n, on: host.on ?? host.id };
+    const root = b.pins.find((x) => x.id === n.on)!;
+    n = { ...n, parent: root.parent, x: root.x, y: root.y + 120 };
+  }
   const f = n.parent ? b.pins.find((x) => x.id === n.parent) : undefined;
   const x = n.x ?? (inbox ? 0 : f ? f.x + 20 + 30 * kids(b, f.id).length : 100);
   const y = n.y ?? (inbox ? 0 : f ? f.y + 40 : 100);
   const pin: Pin = { id, kind: n.kind, x: Math.round(x), y: Math.round(y), w, created: t, updated: t, title: n.title, text: n.text, url: n.url, path: n.path, asset: n.asset, color: n.color, parent: n.parent, remind: n.remind };
+  if (n.on) pin.on = n.on;
   if (inbox) pin.inbox = true;
   if (n.kind === "folder") pin.h = n.h ?? FOLDER_H;
   b.pins.push(pin);
@@ -159,22 +166,37 @@ export async function mock(cmd: string, a: Record<string, any>): Promise<unknown
         if (!p) continue;
         const dx = Math.round(m.x) - p.x, dy = Math.round(m.y) - p.y;
         p.x += dx; p.y += dy; p.inbox = false;
-        if (p.kind === "folder") for (const k of kids(b, p.id)) { k.x += dx; k.y += dy; }
+        delete p.on;
+        for (const k of p.kind === "folder" ? kids(b, p.id) : b.pins.filter((x) => x.on === p.id)) { k.x += dx; k.y += dy; }
       }
       return save(b);
     }
     case "set_parent": {
       const b = board(a.board);
       const p = b.pins.find((x) => x.id === a.id)!;
+      delete p.on;
       p.parent = a.folder ?? undefined;
+      for (const k of b.pins) if (k.on === p.id) k.parent = p.parent;
       p.inbox = false;
       const f = b.pins.find((x) => x.id === a.folder);
       if (f && f.folded) { p.x = f.x + 16; p.y = f.y + FOLDER_BAR + 16; }
       if (!a.folder && p.parent === undefined) { /* stays where it is */ }
       return save(b, p.id);
     }
+    case "set_on": {
+      const b = board(a.board);
+      const p = b.pins.find((x) => x.id === a.id)!, old = b.pins.find((x) => x.id === p.on);
+      delete p.on;
+      if (old) { p.x = old.x + old.w + 30; p.y = old.y; }
+      const h = b.pins.find((x) => x.id === a.host), root = b.pins.find((x) => x.id === h?.on) ?? h;
+      if (root)
+        for (const k of [p, ...b.pins.filter((x) => x.on === p.id)]) { k.on = root.id; k.parent = root.parent; k.x = root.x; k.y = root.y + 120; k.inbox = false; k.updated = now(); }
+      p.updated = now();
+      return save(b, p.id);
+    }
     case "remove_pins": {
       const b = board(a.board);
+      a.ids = [...new Set((a.ids as string[]).flatMap((id) => [...b.pins.filter((p) => p.on === id).map((p) => p.id), id]))];
       const removed: Removed = { pins: [], edges: [] };
       for (const id of a.ids as string[]) {
         const p = b.pins.find((x) => x.id === id);

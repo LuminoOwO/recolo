@@ -146,6 +146,8 @@ export const api = {
   setSubOf: (board: string, parent: string | null) => call<Board>("set_sub_of", { board, parent }),
   updatePin: (board: string, id: string, patch: PinPatch) => call<Change>("update_pin", { board, id, patch }),
   movePins: (board: string, moves: { id: string; x: number; y: number }[]) => call<Change>("move_pins", { board, moves }),
+  /** Sticks a pin to another as its subpin (null: takes it off). */
+  setOn: (board: string, id: string, host: string | null) => call<Change>("set_on", { board, id, host }),
   setParent: (board: string, id: string, folder: string | null) => call<Change>("set_parent", { board, id, folder }),
   removePins: (board: string, ids: string[]) => call<{ board: Board; removed: Removed }>("remove_pins", { board, ids }),
   restore: (board: string, removed: Removed) => call<Change>("restore", { board, removed }),
