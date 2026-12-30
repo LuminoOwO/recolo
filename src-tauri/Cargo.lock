@@ -2883,9 +2883,10 @@ checksum = "20675572f6f24e9e76ef639bc5552774ed45f1c30e2951e1e99c59888861c539"
 
 [[package]]
 name = "recolo-app"
-version = "0.24.0"
+version = "0.25.0"
 dependencies = [
  "base64 0.22.1",
+ "jni",
  "notify",
  "recolo-core",
  "recolo-sync",
@@ -2901,7 +2902,7 @@ dependencies = [
 
 [[package]]
 name = "recolo-core"
-version = "0.24.0"
+version = "0.25.0"
 dependencies = [
  "base64 0.22.1",
  "dirs 6.0.0",
@@ -2913,7 +2914,7 @@ dependencies = [
 
 [[package]]
 name = "recolo-sync"
-version = "0.24.0"
+version = "0.25.0"
 dependencies = [
  "recolo-core",
  "serde",

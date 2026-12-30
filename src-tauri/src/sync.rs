@@ -48,12 +48,63 @@ struct Inner {
     generation: AtomicU64,
     /// Fingerprint of the board files after our last round (to spot changes made since).
     files_seen: AtomicU64,
+    /// How many rounds have ended (for `now_and_wait`).
+    rounds: AtomicU64,
 }
 
 #[derive(Clone)]
 pub struct Sync(Arc<Inner>);
 
 const EVERY: Duration = Duration::from_secs(300);
+
+/// Only one round at a time in this process: the widgets sync too (`once`).
+static ROUND: Mutex<()> = Mutex::new(());
+
+/// The app's sync, once the app runs in this process.
+#[cfg(target_os = "android")]
+static RUNNING: std::sync::OnceLock<Sync> = std::sync::OnceLock::new();
+
+/// A pin was changed by a widget: the open page shows it.
+#[cfg(target_os = "android")]
+pub fn changed(board: &str) {
+    if let Some(s) = RUNNING.get() {
+        let _ = s.0.app.emit("board-changed", board);
+    }
+}
+
+/// Syncs for the homescreen widgets and waits until it's done (a minute at most): through the app if
+/// it runs, else one round of our own.
+#[cfg(target_os = "android")]
+pub fn once(root: &Path, config_dir: &Path) -> Result<(), String> {
+    if let Some(s) = RUNNING.get() {
+        let before = s.0.rounds.load(Ordering::Relaxed);
+        s.now();
+        for _ in 0..300 {
+            std::thread::sleep(Duration::from_millis(200));
+            if s.0.rounds.load(Ordering::Relaxed) != before {
+                break;
+            }
+        }
+        let st = s.status();
+        return if st.state == "offline" { Err(st.message) } else { Ok(()) };
+    }
+    let Ok(bytes) = fs::read(config_dir.join("sync.json")) else { return Ok(()) };
+    let c: Config = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+    let remote = Remote::new(&c.server, &c.token)?;
+    let store = Store::open(root).map_err(|e| e.to_string())?;
+    let file = config_dir.join("sync-state.json");
+    let _one = ROUND.lock().unwrap_or_else(|p| p.into_inner());
+    // A round takes a limited number of pictures along.
+    for _ in 0..20 {
+        let mut state = State::load(&file, remote.url(), root);
+        let result = recolo_sync::sync_all(&store, &remote, &mut state);
+        let _ = state.save(&file);
+        if !result?.more {
+            break;
+        }
+    }
+    Ok(())
+}
 
 impl Sync {
     pub fn start(app: AppHandle, root: &Path, config_dir: &Path) -> Sync {
@@ -71,8 +122,11 @@ impl Sync {
             kick: tx,
             generation: AtomicU64::new(0),
             files_seen: AtomicU64::new(0),
+            rounds: AtomicU64::new(0),
         });
         let s = Sync(inner);
+        #[cfg(target_os = "android")]
+        let _ = RUNNING.set(s.clone());
 
         // The worker: one round at a time.
         let w = s.clone();
@@ -83,6 +137,7 @@ impl Sync {
                 std::thread::sleep(Duration::from_millis(300));
                 while rx.try_recv().is_ok() {}
                 pause = w.round(pause);
+                w.0.rounds.fetch_add(1, Ordering::Relaxed);
             }
         });
 
@@ -130,6 +185,7 @@ impl Sync {
         };
         let server = remote.url().to_string();
         self.set_status(|s| s.state = "syncing".into());
+        let one = ROUND.lock().unwrap_or_else(|p| p.into_inner());
         let mut state = State::load(&self.0.state_file, &server, self.0.store.root());
         let result = recolo_sync::sync_all(&self.0.store, &remote, &mut state);
         // Settings changed while the round ran: don't keep its results.
@@ -137,6 +193,7 @@ impl Sync {
             return Duration::from_secs(1);
         }
         let _ = state.save(&self.0.state_file);
+        drop(one);
         self.0.files_seen.store(files_fingerprint(self.0.store.root()), Ordering::Relaxed);
         match result {
             Ok(report) => {

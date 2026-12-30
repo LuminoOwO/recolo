@@ -149,7 +149,7 @@ npm install
 - Server image: `podman build -f packaging/server/Containerfile .`
 - Android: Android Studio (SDK + NDK), JDK 17, the Android Rust targets, then
   `npx tauri android init`, `python3 scripts/android-patch.py` (our MainActivity for the share menu
-  and its manifest entries, from `packaging/android/`), then `npx tauri android dev` or
+  and the widgets, and their manifest entries, from `packaging/android/`), then `npx tauri android dev` or
   `npx tauri android build --debug --apk --target x86_64` (e.g. for Waydroid).
 - Files: pictures and files copied into a board live in `<board>/assets/` as `<name>-<fingerprint>.<ext>`
   and sync like pictures; a file pin has either `path` (a file on one computer) or `asset`.
@@ -207,6 +207,11 @@ Android signing: without the secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTOR
 - The 3D view (`src/scene.ts`) is made of copies and only for looking. It draws in a fixed order from the wall to the
   strings instead of using `preserve-3d`: Chromium's depth sorting mixed up pieces of the many tilted sheets. Above 150
   cards they lie flat, because every raised card, shadow and pushpin is a layer for the graphics chip.
+- Homescreen widgets (`packaging/android/Widgets.kt`, `BoardPicture.kt`, `res/`): they call the app's own library through
+  JNI (`Boards` ↔ `src-tauri/src/widgets.rs` ↔ `recolo-core/src/widget.rs`), so they read, tick and sync without the page.
+  A board is drawn natively, twice (light and dark). Lists are part of the widget from Android 12 on; with a
+  `RemoteViewsService` the homescreen loses touch when our process ends. The sync after a tick doesn't ask Android for a
+  network: it would wait for a "validated" one, and a server at home counts without internet too.
 - Graphics memory is tight on phones: Android's log says "tile memory limits exceeded, some content may not draw" and
   things go missing. All cards must share the one layer of `#world` (`#ground` and the tiny shift in `#baked`'s transform
   see to that), and the cork must not have `will-change`: Chromium never draws such a layer smaller again.

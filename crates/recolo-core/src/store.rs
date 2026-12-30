@@ -232,24 +232,7 @@ impl Store {
     /// A board in miniature.
     pub fn peek(&self, id: &str) -> Result<Peek> {
         let b = self.load(id)?;
-        let shown = |p: &Pin| {
-            // Subpins are too small to see here.
-            if p.on.is_some() {
-                return false;
-            }
-            let mut up = p.parent.as_deref().and_then(|f| b.pin(f));
-            for _ in 0..64 {
-                match up {
-                    Some(f) if f.folded => return false,
-                    Some(f) => up = f.parent.as_deref().and_then(|f| b.pin(f)),
-                    None => break,
-                }
-            }
-            !b.in_tray(&p.id)
-        };
-        let mut pins: Vec<&Pin> = b.pins.iter().filter(|p| shown(p)).collect();
-        // Open folders lie under what's in them.
-        pins.sort_by_key(|p| p.kind != Kind::Folder || p.folded);
+        let mut pins = b.on_show();
         pins.truncate(PEEK_MAX);
         let at = |id: &str| pins.iter().position(|p| p.id == id);
         Ok(Peek {

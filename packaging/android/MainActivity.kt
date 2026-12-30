@@ -48,6 +48,13 @@ class MainActivity : TauriActivity() {
     }
   }
 
+  override fun onStop() {
+    super.onStop()
+    // The homescreen shows what was changed; once more in case something was still being saved.
+    Widgets.refresh(this)
+    window.decorView.postDelayed({ Widgets.refresh(this) }, 2500)
+  }
+
   override fun onDestroy() {
     tube?.dismiss()
     super.onDestroy()
@@ -61,7 +68,15 @@ class MainActivity : TauriActivity() {
     webView.addJavascriptInterface(Page(this), "RecoloAndroid")
   }
 
-  /** A tap on a reminder: the page shows its pin. */
+  /** (Not possible until the window has the focus, so a few tries.) */
+  fun keyboard(tries: Int = 8) {
+    val web = page ?: return
+    web.requestFocus()
+    val shown = hasWindowFocus() && getSystemService(android.view.inputmethod.InputMethodManager::class.java).showSoftInput(web, 0)
+    if (!shown && tries > 0) web.postDelayed({ keyboard(tries - 1) }, 250)
+  }
+
+  /** A tap on a reminder or a widget: the page shows its pin, or adds something. */
   private fun keepOpen(intent: Intent?) {
     Reminders.open = intent?.getStringExtra("open") ?: return
     page?.evaluateJavascript("window.dispatchEvent(new Event('recolo-open'))", null)
@@ -133,6 +148,16 @@ class Page(private val activity: MainActivity) : Reminders.Page(activity) {
   /** The language to listen in and the words that can't wait, for when the page isn't there (VoiceActivity). */
   @JavascriptInterface fun voice(lang: String, now: String) {
     VoiceActivity.prefs(activity).edit().putString("lang", lang).putString("now", now).apply()
+  }
+
+  /** Which part of a board is on the screen: its widget shows the same. */
+  @JavascriptInterface fun look(board: String, x: Float, y: Float, width: Float) {
+    Widgets.prefs(activity).edit().putString("look.$board", "$x $y $width").apply()
+  }
+
+  /** Brings up the keyboard for the text field that has the focus (after a tap on a widget there was no tap in the page). */
+  @JavascriptInterface fun keyboard() {
+    activity.runOnUiThread { activity.keyboard() }
   }
 
   /** Opens the system's speech window (VoiceActivity); what was said waits in the share inbox. */

@@ -195,6 +195,8 @@ function applyView() {
       try {
         localStorage.setItem(`pb.view.${board}`, JSON.stringify({ x, y, z }));
       } catch {}
+      const r = plane.getBoundingClientRect();
+      android?.look?.(board, (r.width / 2 - x) / z, (r.height / 2 - y) / z, r.width / z);
     }, 300);
   }
 }
@@ -2182,8 +2184,28 @@ async function runSearch(text: string) {
 }
 
 /** Opens a pin's board and shows the pin (or the folded folder / tray it's in). */
+/** "Quick add" and the "+" of a board's homescreen widget. */
+async function quickAdd(what: string, board: string) {
+  if (board && S.board?.id !== board) await openBoard(board);
+  if (!S.board) return;
+  closeMenu();
+  // Whatever window was left open.
+  document.querySelectorAll<HTMLElement>(".pb-dialog").forEach((d) => d.querySelector<HTMLElement>("[data-x]")?.click());
+  const at = freeSpot(centre());
+  // In sight, above the keyboard that's about to come up.
+  const z = Math.max(S.view.z, 0.7);
+  S.view = { x: plane.clientWidth / 2 - (at.x + 120) * z, y: plane.clientHeight * 0.3 - (at.y + 60) * z, z };
+  applyView();
+  // There was no tap in the page, so the keyboard doesn't come by itself.
+  setTimeout(() => document.activeElement?.matches("textarea, input[type=text], input[type=url]") && android?.keyboard?.(), 400);
+  if (what === "note") await addNote({ x: at.x + 110, y: at.y + 60 });
+  else if (what === "link") await addLink(at);
+  else if (what === "alarm") await addAlarm(at);
+}
+
 async function goToPin(board: string, id: string) {
   if (S.board?.id !== board) await openBoard(board);
+  if (!id) return;
   const p = byId(id);
   if (!p) return toast("That pin isn't there any more.", "info");
   if (p.inbox || inTray(p)) {
@@ -4114,7 +4136,7 @@ const fonts = Promise.all([300, 400, 600, 700].map((w) => document.fonts.load(`$
     },
     () => (refreshBoards(), reloadReminders(1000)),
   );
-  startReminders({ label, show: goToPin, saved: (b) => b.id === S.board?.id && setBoard(b) });
+  startReminders({ label, show: goToPin, add: quickAdd, saved: (b) => b.id === S.board?.id && setBoard(b) });
   // "today 18:00" becomes red at 18:00, "tomorrow" becomes "today".
   setInterval(() => !drag && S.board?.pins.some((p) => p.remind) && render(), 5000);
   if (!apiMod.onServer) startSyncDot();

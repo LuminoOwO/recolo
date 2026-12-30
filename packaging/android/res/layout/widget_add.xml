@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@android:id/background" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/widget_glass" android:orientation="horizontal" android:padding="6dp">
+    <LinearLayout android:id="@+id/widget_note" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:background="?android:attr/selectableItemBackground"
+        android:gravity="center" android:orientation="vertical">
+        <ImageView android:layout_width="34dp" android:layout_height="34dp" android:importantForAccessibility="no" android:src="@drawable/widget_note" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:maxLines="1"
+            android:text="@string/widget_note" android:textColor="@color/widget_text" android:textSize="12sp" />
+    </LinearLayout>
+    <LinearLayout android:id="@+id/widget_link" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:background="?android:attr/selectableItemBackground"
+        android:gravity="center" android:orientation="vertical">
+        <ImageView android:layout_width="34dp" android:layout_height="34dp" android:importantForAccessibility="no" android:src="@drawable/widget_link" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:maxLines="1"
+            android:text="@string/widget_link" android:textColor="@color/widget_text" android:textSize="12sp" />
+    </LinearLayout>
+    <LinearLayout android:id="@+id/widget_picture" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:background="?android:attr/selectableItemBackground"
+        android:gravity="center" android:orientation="vertical">
+        <ImageView android:layout_width="34dp" android:layout_height="34dp" android:importantForAccessibility="no" android:src="@drawable/widget_picture" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:maxLines="1"
+            android:text="@string/widget_picture" android:textColor="@color/widget_text" android:textSize="12sp" />
+    </LinearLayout>
+    <LinearLayout android:id="@+id/widget_alarm" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:background="?android:attr/selectableItemBackground"
+        android:gravity="center" android:orientation="vertical">
+        <ImageView android:layout_width="34dp" android:layout_height="34dp" android:importantForAccessibility="no" android:src="@drawable/widget_alarm" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:maxLines="1"
+            android:text="@string/widget_alarm" android:textColor="@color/widget_text" android:textSize="12sp" />
+    </LinearLayout>
+</LinearLayout>

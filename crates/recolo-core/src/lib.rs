@@ -20,6 +20,7 @@ mod model;
 pub mod ops;
 mod remind;
 mod store;
+pub mod widget;
 
 pub use bundle::{bundle_name, is_bundle, Exported, BUNDLE_EXT};
 pub use model::*;

@@ -107,6 +107,13 @@ object Reminders {
     // What was shown for pins that don't remind any more is forgotten.
     write(c, "reminders-shown.json", JSONArray(read(c, "reminders-shown.json").items().filter { it.getString("key") in keys }))
     list.items().forEach { plan(c, it) }
+    Widgets.reminders(c)
+  }
+
+  /** What's due or comes next, soonest first (the "Next up" widget). What was answered already is left out. */
+  @Synchronized fun ahead(c: Context): List<JSONObject> {
+    val done = read(c, "reminders-answers.json").items().filter { !it.has("snooze") }.map { it.getString("key") to it.getString("at") }
+    return read(c, "reminders.json").items().filter { (it.getString("key") to it.getString("at")) !in done }.sortedBy { it.getString("at") }
   }
 
   /** Works everything out again: after a restart, an update, a new time or time zone. */
@@ -160,6 +167,7 @@ object Reminders {
       write(c, "reminders.json", list)
       plan(c, item)
     }
+    Widgets.reminders(c)
   }
 
   private fun answer(c: Context, what: String, key: String, at: String) =
@@ -244,6 +252,7 @@ object Reminders {
       }
     }
     write(c, "reminders-answers.json", read(c, "reminders-answers.json").put(ack))
+    Widgets.reminders(c)
   }
 
   @Synchronized fun takeAnswers(c: Context): String {

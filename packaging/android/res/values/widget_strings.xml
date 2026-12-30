@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_board">Board</string>
+    <string name="widget_board_what">A picture of a board. Tap it to open the board there.</string>
+    <string name="widget_pin">One pin</string>
+    <string name="widget_pin_what">A note, checklist, link or picture. Boxes can be ticked right here.</string>
+    <string name="widget_add">Quick add</string>
+    <string name="widget_add_what">A new note, link, picture or alarm in one tap.</string>
+    <string name="widget_next">Next up</string>
+    <string name="widget_next_what">Your next reminders and alarms.</string>
+    <string name="widget_note">Note</string>
+    <string name="widget_link">Link</string>
+    <string name="widget_picture">Picture</string>
+    <string name="widget_alarm">Alarm</string>
+    <string name="widget_none">No reminders set</string>
+    <string name="widget_new">New note on this board</string>
+</resources>

@@ -11,6 +11,8 @@ interface Host {
   label(p: Pin): string;
   /** Goes to a pin. */
   show(board: string, id: string): void;
+  /** Adds a "note", "link" or "alarm", on this board ("": the open one). */
+  add(what: string, board: string): void;
   /** A reminder was answered: the board as it is now. */
   saved(board: import("./types").Board): void;
 }
@@ -42,10 +44,11 @@ export function startReminders(h: Host) {
   opened();
 }
 
-/** Android: a notification was tapped. */
+/** Android: a notification or a homescreen widget was tapped ("board/pin", "board/", "do:note/board"). */
 function opened() {
   const [board, id] = (android?.takeOpen() ?? "").split("/");
-  if (id) host.show(board, id);
+  if (board.startsWith("do:")) host.add(board.slice(3), id ?? "");
+  else if (board) host.show(board, id ?? "");
 }
 
 // ---------- when one is due ----------

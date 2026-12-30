@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android" android:initialLayout="@layout/widget_text" android:previewImage="@drawable/widget_preview_pin"
+    android:description="@string/widget_pin_what" android:minWidth="180dp" android:minHeight="180dp" android:minResizeWidth="110dp" android:minResizeHeight="40dp"
+    android:targetCellWidth="3" android:targetCellHeight="3" android:resizeMode="horizontal|vertical" android:widgetCategory="home_screen" android:widgetFeatures="reconfigurable"
+    android:configure="io.github.luminoowo.recolo.WidgetSetup" />

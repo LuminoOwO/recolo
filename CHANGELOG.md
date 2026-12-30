@@ -4,6 +4,18 @@ Versions: a release with bug fixes only raises the last number (0.2.0 → 0.2.1)
 bigger changes raise the middle one (0.2.x → 0.3.0). Each version's section here becomes the
 text of its GitHub release.
 
+## [0.25.0] - 2026-12-31
+
+### Added
+- **Homescreen widgets on Android** (hold the homescreen → Widgets → Recolo):
+  - **Board:** a picture of a board, showing the part you last looked at. Tap it to open the board, + for a new note on it.
+  - **One pin:** a note, checklist, link or picture. Boxes can be ticked right on the homescreen.
+  - **Quick add:** a note, link, picture or alarm in one tap.
+  - **Next up:** your next reminders and alarms.
+- They work while Recolo is closed: a tick is saved at once and synced a few seconds later (offline: once the server can be
+  reached again). As long as there is a Board or One pin widget, Recolo also syncs in the background, about every half hour.
+- They follow the phone's light and dark mode, and can be resized.
+
 ## [0.24.0] - 2026-12-30
 
 ### Added

@@ -10,6 +10,8 @@ mod gdk4_stubs;
 #[cfg(all(target_os = "linux", pb_gdk_no_wayland))]
 mod gdk_stubs;
 mod sync;
+#[cfg(target_os = "android")]
+mod widgets;
 mod video;
 #[cfg(desktop)]
 mod watch;

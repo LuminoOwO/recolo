@@ -64,6 +64,10 @@ interface Android {
   // MainActivity.kt
   /** The text size set in Android's settings (1: normal). */
   textSize?(): number;
+  /** Which part of a board is on the screen (its middle and width): its homescreen widget shows the same. */
+  look?(board: string, x: number, y: number, width: number): void;
+  /** Brings up the keyboard for the focused text field. */
+  keyboard?(): void;
   /** Opens the system's speech window; what was said arrives like something shared (`voice`), with a "recolo-voice" event. */
   listen?(): void;
   /** Which language it listens in ("": the device's), and the words (JSON list) that open Recolo at once. */

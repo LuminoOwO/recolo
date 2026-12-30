@@ -1,6 +1,6 @@
 [package]
 name = "recolo-app"
-version = "0.24.0"
+version = "0.25.0"
 description = "Recolo: a cork board for your projects and everyday life"
 edition = "2021"
 license = "MIT"
@@ -29,6 +29,10 @@ ureq = "3"
 notify = { version = "8", default-features = false, features = ["macos_fsevent"] }
 # Native open / save dialogs (Linux through the desktop portal, so no second GTK in the process).
 rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "tokio"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+# The homescreen widgets call into the app's library (src/widgets.rs).
+jni = "0.21"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # Desktop notifications for reminders (rfd brings this crate along anyway).

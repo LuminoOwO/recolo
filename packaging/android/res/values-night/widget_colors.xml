@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="widget_glass_top">#f0323d4a</color>
+    <color name="widget_glass_bottom">#f0222a33</color>
+    <color name="widget_line">#8c4a5a6c</color>
+    <color name="widget_text">#dbe8f5</color>
+    <color name="widget_sub">#9fb0c2</color>
+    <color name="widget_due">#ff8a7a</color>
+</resources>
