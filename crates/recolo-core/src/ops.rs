@@ -115,9 +115,14 @@ pub fn restore(store: &Store, board: &str, removed: Removed) -> Result<Change> {
     })
 }
 
-pub fn connect(store: &Store, board: &str, from: &str, to: &str, label: Option<String>) -> Result<Change> {
+/// `arrow`: "to", "from", "both", "none"; not given: a line that's there keeps its arrow.
+pub fn connect(store: &Store, board: &str, from: &str, to: &str, label: Option<String>, arrow: Option<&str>) -> Result<Change> {
+    let arrow = arrow.map(Arrow::parse).transpose()?;
     change(store, board, |b| {
         b.connect(from, to, label)?;
+        if let Some(a) = arrow {
+            b.set_arrow(from, to, a)?;
+        }
         Ok(None)
     })
 }
@@ -308,7 +313,7 @@ pub fn dispatch(store: &Store, caller: Caller, cmd: &str, a: &Value) -> Result<V
         "trash_purge" => out(trash_purge(store, board()?, de::<Option<Vec<String>>>(a, "entries")?.as_deref())?),
         "put_back" => out(put_back(store, board()?, de(a, "pins")?, &de::<Vec<String>>(a, "dropPins")?, de(a, "edges")?, &de::<Vec<String>>(a, "dropEdges")?)?),
         "restore" => out(restore(store, board()?, de(a, "removed")?)?),
-        "connect" => out(connect(store, board()?, s(a, "from")?, s(a, "to")?, opt_s(a, "label"))?),
+        "connect" => out(connect(store, board()?, s(a, "from")?, s(a, "to")?, opt_s(a, "label"), opt_s(a, "arrow").as_deref())?),
         "disconnect" => out(disconnect(store, board()?, s(a, "edge")?)?),
         "fold" => out(fold(store, board()?, s(a, "id")?, a.get("folded").and_then(Value::as_bool).unwrap_or(true))?),
         "make_folder" => out(make_folder(store, board()?, s(a, "name")?, &de::<Vec<String>>(a, "ids").unwrap_or_default(), f(a, "x"), f(a, "y"), by)?),

@@ -1,7 +1,7 @@
 // Talks to the Rust side (src-tauri/src/lib.rs). As the web page of recolo-server it talks to
 // the server's API instead; in a plain browser (`npm run dev` for layout work) to an in-memory board.
 
-import type { AiRule, Board, BoardSummary, Change, Edge, Found, NewPin, Pin, PinPatch, Removed, Shared } from "./types";
+import type { Arrow, AiRule, Board, BoardSummary, Change, Edge, Found, NewPin, Pin, PinPatch, Removed, Shared } from "./types";
 import { mock, mockEvents } from "./mock";
 
 /** Per-computer settings (the app's config folder, not the shared data folder). */
@@ -135,7 +135,8 @@ export const api = {
   /** Undo / redo: put these exact pins and lines back, drop the listed ids. */
   putBack: (board: string, pins: Pin[], dropPins: string[], edges: Edge[], dropEdges: string[]) =>
     call<Change>("put_back", { board, pins, dropPins, edges, dropEdges }),
-  connect: (board: string, from: string, to: string, label?: string) => call<Change>("connect", { board, from, to, label: label ?? null }),
+  connect: (board: string, from: string, to: string, label?: string, arrow?: Arrow) =>
+    call<Change>("connect", { board, from, to, label: label ?? null, arrow: arrow ?? null }),
   disconnect: (board: string, edge: string) => call<Change>("disconnect", { board, edge }),
   fold: (board: string, id: string, folded: boolean) => call<Change>("fold", { board, id, folded }),
   makeFolder: (board: string, name: string, ids: string[], x?: number, y?: number) =>

@@ -7,7 +7,7 @@ import { smartSnap, SNAP_PX, type Guide } from "./snap";
 import { loadGrid, saveGrid } from "./grid";
 import { COMMANDS, FIXED, commandOf, keyHint, keysOf, showKey } from "./keys";
 import { openSettings, syncLine, watchSync } from "./settings";
-import type { Board, BoardSummary, Change, Edge, Found, Kind, NewPin, Pin, Shared } from "./types";
+import type { Arrow, Board, BoardSummary, Change, Edge, Found, Kind, NewPin, Pin, Shared } from "./types";
 import { COLORS, FOLDED_H, FOLDED_W, FOLDER_H } from "./types";
 import { icons } from "./icons";
 import { applyCork } from "./cork";
@@ -523,7 +523,8 @@ function place(el: HTMLElement, p: Pin) {
 
 let rubber: { x1: number; y1: number; x2: number; y2: number } | null = null;
 
-/** A sagging string from a to b. `trim` shortens both ends (so it stops at a pushpin's rim). */
+/** A sagging string from a to b. `trim` shortens both ends (so it stops at a pushpin's rim).
+ * `ends.d`: the string without the bit under an arrowhead; heads: where they point (see arrowHead). */
 function stringPath(a: { x: number; y: number }, b: { x: number; y: number }, trim = 0) {
   const dx = b.x - a.x, dy = b.y - a.y;
   const sag = Math.min(90, Math.hypot(dx, dy) * 0.18);
@@ -536,6 +537,49 @@ function stringPath(a: { x: number; y: number }, b: { x: number; y: number }, tr
   // at(t): a point on the string (a quadratic curve; t = 0.5 is the middle).
   const at = (t: number) => ({ x: (1 - t) ** 2 * a.x + 2 * (1 - t) * t * mx + t * t * b.x, y: (1 - t) ** 2 * a.y + 2 * (1 - t) * t * my + t * t * b.y });
   return { d: `M${s.x},${s.y} Q${mx},${my} ${e.x},${e.y}`, mid: at(0.5), at };
+}
+
+const HEAD = 21;
+/** Arrowheads on the string from a to b (`at`): `from` / `to`: which ends get one. The tip sits at the
+ * pushpin's rim, or, with the strings behind the cards, where the string goes under the card. */
+function arrowHeads(at: (t: number) => { x: number; y: number }, arrow: { from: boolean; to: boolean }, cardFrom: Box | null, cardTo: Box | null, trim: number): { d: string; line: string } {
+  // Along the string from one end: the first spot that's `far` away from the end and outside `card`.
+  const walk = (end: 0 | 1, far: number, card: Box | null) => {
+    const e = at(end), t = (i: number) => (end ? 1 - i / 200 : i / 200);
+    let i = 0;
+    for (; i < 100; i++) {
+      const p = at(t(i));
+      if (card && p.x > card.x && p.x < card.x + card.w && p.y > card.y && p.y < card.y + card.h) continue;
+      if (Math.hypot(p.x - e.x, p.y - e.y) >= far) break;
+    }
+    return i;
+  };
+  let d = "", t0 = 0, t1 = 1;
+  for (const end of [0, 1] as const) {
+    if (!(end ? arrow.to : arrow.from)) {
+      const i = walk(end, trim, null) / 200;
+      if (end) t1 = 1 - i;
+      else t0 = i;
+      continue;
+    }
+    const i = walk(end, 9, end ? cardTo : cardFrom), t = (k: number) => (end ? 1 - k / 200 : k / 200);
+    const tip = at(t(i));
+    let j = i;
+    while (j < 100 && Math.hypot(at(t(j)).x - tip.x, at(t(j)).y - tip.y) < HEAD) j++;
+    const back = at(t(j)), l = Math.hypot(tip.x - back.x, tip.y - back.y) || 1;
+    const ux = (tip.x - back.x) / l, uy = (tip.y - back.y) / l, bx = tip.x - ux * HEAD, by = tip.y - uy * HEAD, w = HEAD * 0.45;
+    d += `M${tip.x},${tip.y}L${bx - uy * w},${by + ux * w}L${bx + ux * 4},${by + uy * 4}L${bx + uy * w},${by - ux * w}Z`;
+    if (end) t1 = t(j);
+    else t0 = t(j);
+  }
+  // The string itself between the heads (a piece of the same curve).
+  const steps = 24;
+  let line = "";
+  for (let k = 0; k <= steps; k++) {
+    const p = at(t0 + ((t1 - t0) * k) / steps);
+    line += `${k ? "L" : "M"}${p.x},${p.y}`;
+  }
+  return { d, line };
 }
 
 type Box = { x: number; y: number; w: number; h: number };
@@ -728,13 +772,27 @@ function paintStrings(mode: "all" | "live") {
   let selected = "";
   for (const g of groups.values()) {
     // On top of the cards the string stops at the pushpin's rim, so it looks tied around the pin.
-    const { d, at } = stringPath(g.a, g.b, stringMode === "top" ? 8 : 0);
+    const path = stringPath(g.a, g.b, stringMode === "top" ? 8 : 0), at = path.at;
+    // Arrowheads, seen from g.a to g.b (strings into a folded folder are drawn as one).
+    const points = { from: false, to: false };
+    for (const e of g.edges) {
+      if (!e.arrow || e.arrow === "none") continue;
+      const same = anchor(e.from)!.id === g.a.id;
+      if (e.arrow === "both" || (e.arrow === "to") === same) points.to = true;
+      if (e.arrow === "both" || (e.arrow === "from") === same) points.from = true;
+    }
+    const card = (id: string) => (stringMode === "behind" && byId(id) ? rect(byId(id)!) : null);
+    const heads = points.from || points.to ? arrowHeads(at, points, card(g.a.id), card(g.b.id), stringMode === "top" ? 8 : 0) : null;
+    const d = heads?.line ?? path.d;
     const sel = g.edges.some((e) => e.id === S.edge);
     const ids = g.edges.map((e) => e.id).join(" ");
     // data-ends: the pins it's tied to (a drag hides it here while it's drawn in the live layer).
     const ends = `data-ends="${g.a.id} ${g.b.id}"`;
     hits += `<path class="hit" d="${d}" data-edges="${ids}" ${ends}/>`;
-    const pair = (cls: string) => `<path class="shadow" d="${d}" ${ends}/><path class="${cls}" d="${d}" ${ends}/>`;
+    const pair = (cls: string) => `<path class="shadow" d="${d}" ${ends}/><path class="${cls}" d="${d}" ${ends}/>` + (heads && stringMode === "top" ? `<path class="head shadow" d="${heads.d}" ${ends}/><path class="${cls.replace("string", "head")}" d="${heads.d}" ${ends}/>` : "");
+    // Behind the cards the heads still go over them, or a string that comes in at a flat angle would
+    // hide half of its head under the card it points at.
+    if (heads && stringMode !== "top") tags += `<path class="head${sel ? " sel" : ""}" d="${heads.d}" ${ends}/>`;
     if (sel) selected += pair("string sel");
     else if (settling && (settling.ids.has(g.a.id) || settling.ids.has(g.b.id))) settled += pair("string");
     else out += pair("string");
@@ -773,6 +831,8 @@ function paintStrings(mode: "all" | "live") {
   edgeTools();
 }
 
+const NEXT_ARROW: Record<Arrow, Arrow> = { none: "to", to: "from", from: "both", both: "none" };
+
 /** The little "Remove string / Label" bar on a selected string. */
 function edgeTools() {
   document.getElementById("edge-tools")?.remove();
@@ -783,7 +843,8 @@ function edgeTools() {
   if (!a || !c) return;
   const { mid } = stringPath(a, c);
   const bar = h("div", { id: "edge-tools", class: "hud" });
-  bar.innerHTML = `<button data-l>Label…</button><button data-r>Cut string</button>`;
+  bar.innerHTML = `<button data-l>Label…</button><button data-w title="Arrowhead: one end, the other, both, none">Arrow</button><button data-r>Cut string</button>`;
+  bar.querySelector("[data-w]")!.addEventListener("click", () => run(() => api.connect(S.board!.id, e.from, e.to, undefined, NEXT_ARROW[e.arrow ?? "none"])));
   bar.style.left = `${mid.x}px`;
   bar.style.top = `${mid.y + 18}px`;
   bar.querySelector("[data-r]")!.addEventListener("click", () => run(() => api.disconnect(S.board!.id, e.id)).then(() => (S.edge = null)));
@@ -1777,14 +1838,35 @@ $("file-image").addEventListener("change", (e) => {
 // ---------- connect mode ----------
 /** A string started from a pushpin (click or tap): ends after one string, or with Esc / a click on the cork. */
 let connectOnce = false;
+/** What gets tied: strings, or strings with an arrowhead at the second pin (until the app is closed). */
+let tieArrows = false;
+function setTie(arrows: boolean) {
+  tieArrows = arrows;
+  $("b-connect").innerHTML = `${arrows ? icons.arrow : icons.string}<span>${arrows ? "Arrow" : "String"}</span>`;
+  connectBar();
+}
+/** While strings are tied: what to do, and the choice between strings and arrows. */
+function connectBar() {
+  document.getElementById("connect-bar")?.remove();
+  if (!S.connect) return;
+  const click = touchUi() ? "Tap" : "Click";
+  const say = S.connectFrom ? `${click} the pin ${tieArrows ? "it points at" : "to tie it to"}` : `${click} two pins`;
+  const bar = h("div", { id: "connect-bar", class: "hud", role: "status" });
+  bar.innerHTML = `<span>${say}</span><span class="seg" role="group" aria-label="What to tie"><button data-tie="" aria-pressed="${!tieArrows}" title="Tied already: cuts the string">String</button><button data-tie="1" aria-pressed="${tieArrows}" title="Tied already: turns into an arrow, or is cut if it is one">Arrow</button></span><button data-done>${connectOnce ? "Cancel" : "Done"}</button>`;
+  bar.addEventListener("click", (e) => {
+    const b = (e.target as Element).closest("button");
+    if (b?.dataset.tie !== undefined) setTie(!!b.dataset.tie);
+    else if (b?.dataset.done !== undefined) stopConnect();
+  });
+  document.body.append(bar);
+}
 function startConnect(from?: string, once = false) {
   if (stringMode === "hidden") setStringMode("top");
   S.connect = true;
   S.connectFrom = from ?? null;
   connectOnce = once;
   $("b-connect").setAttribute("aria-pressed", "true");
-  if (once) toast(`Now ${touchUi() ? "tap" : "click"} the pin to tie it to (tied already: cuts the string). Esc or the cork: cancel.`);
-  else if (!from) toast(`${touchUi() ? "Tap" : "Click"} two pins to tie them (tied already: cuts the string). String again to finish.`);
+  connectBar();
   render();
 }
 function stopConnect() {
@@ -1792,16 +1874,19 @@ function stopConnect() {
   S.connect = false;
   S.connectFrom = null;
   $("b-connect").setAttribute("aria-pressed", "false");
+  connectBar();
   render();
 }
 function connectClick(id: string) {
   if (!S.connectFrom) {
     S.connectFrom = id;
+    connectBar();
     return render();
   }
   if (S.connectFrom !== id) toggleString(S.connectFrom, id);
   S.connectFrom = null;
   if (connectOnce) return stopConnect();
+  connectBar();
   render();
 }
 
@@ -1810,12 +1895,20 @@ function edgeBetween(a: string, b: string): Edge | undefined {
   return S.board?.edges.find((e) => (e.from === a && e.to === b) || (e.from === b && e.to === a));
 }
 
-/** Ties a string between two pins, or cuts it when they are already tied. */
+/** Ties a string (or arrow, see tieArrows) between two pins, or cuts it when they are already tied. */
 async function toggleString(a: string, b: string) {
   const board = S.board!.id;
   const e = edgeBetween(a, b);
-  if (!e) return run(() => api.connect(board, a, b));
-  const r = await run(() => api.disconnect(board, e.id));
+  const arrow: Arrow | undefined = tieArrows ? "to" : undefined;
+  // Arrows: a plain string, or one pointing the other way, turns into this arrow instead of being cut.
+  const there = e && (e.arrow === "both" || e.arrow === (e.from === a ? "to" : "from"));
+  if (!e || (arrow && !there)) return run(() => api.connect(board, a, b, undefined, arrow));
+  return cutString(e.id);
+}
+
+async function cutString(id: string) {
+  const board = S.board!.id;
+  const r = await run(() => api.disconnect(board, id));
   if (r) toast("String cut", "info", { label: "Undo", run: undo });
 }
 
@@ -1843,7 +1936,8 @@ function stringMenu(edgeId: string, x: number, y: number) {
       const v = await dialog("Label the string", [{ name: "label", label: "Label", value: e.label ?? "" }]);
       if (v) run(() => api.connect(S.board!.id, e.from, e.to, v.label));
     } },
-    { label: "Cut string", hint: keyHint("remove"), icon: icons.string, run: () => toggleString(e.from, e.to) },
+    { label: "Change the arrow", icon: icons.arrow, run: () => run(() => api.connect(S.board!.id, e.from, e.to, undefined, NEXT_ARROW[e.arrow ?? "none"])) },
+    { label: "Cut string", hint: keyHint("remove"), icon: icons.string, run: () => cutString(e.id) },
   ]);
 }
 
@@ -2709,7 +2803,8 @@ const ACTIONS: Record<string, () => unknown> = {
   save: () => (S.selected.size === 1 ? saveCopy([...S.selected][0]) : undefined),
   search: () => showSearch(),
   folder: () => newFolder(),
-  string: () => $("b-connect").click(),
+  string: () => (S.connect && !connectOnce && tieArrows ? setTie(false) : (S.connect || setTie(false), $("b-connect").click())),
+  arrow: () => (S.connect && !tieArrows ? setTie(true) : (S.connect || setTie(true), $("b-connect").click())),
   colour: () => (S.selected.size ? nextColour() : false),
   menu: () => keyMenu(),
   duplicate: () => duplicate(),

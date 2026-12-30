@@ -1,7 +1,7 @@
 //! `recolo`: your boards from the terminal. Works while the app is open; it redraws by itself.
 
 use clap::{Parser, Subcommand};
-use recolo_core::{AiRule, Board, Kind, NewPin, PinPatch, Store};
+use recolo_core::{AiRule, Arrow, Board, Kind, NewPin, PinPatch, Store};
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -77,6 +77,9 @@ enum Cmd {
         b: String,
         #[arg(long)]
         label: Option<String>,
+        /// Arrowheads: to (points at the second pin), from, both or none
+        #[arg(long)]
+        arrow: Option<String>,
     },
     /// Remove the line between two pins
     Disconnect { a: String, b: String },
@@ -202,6 +205,16 @@ fn start_app() -> Option<ExitCode> {
                 Some(ExitCode::FAILURE)
             }
         }
+    }
+}
+
+/// A line between two pins as text.
+fn dash(a: Arrow) -> &'static str {
+    match a {
+        Arrow::To => "→",
+        Arrow::From => "←",
+        Arrow::Both => "↔",
+        Arrow::None => "—",
     }
 }
 
@@ -336,7 +349,7 @@ fn run(cli: Cli) -> Result<(), String> {
             for e in &b.edges {
                 let l = |id: &str| b.pin(id).map(|p| p.label()).unwrap_or_default();
                 let label = e.label.as_deref().map(|l| format!(" ({l})")).unwrap_or_default();
-                println!("  line {}: {} — {}{label}", e.id, l(&e.from), l(&e.to));
+                println!("  line {}: {} {} {}{label}", e.id, l(&e.from), dash(e.arrow), l(&e.to));
             }
         }
         Cmd::Add { what } => {
@@ -435,12 +448,19 @@ fn run(cli: Cli) -> Result<(), String> {
             })?;
             print_pin(json, &b, &id, "Changed");
         }
-        Cmd::Connect { a, b: other, label } => {
-            let (b, eid) = update(&mut |b| Ok(b.connect(&a, &other, label.clone())?.id))?;
+        Cmd::Connect { a, b: other, label, arrow } => {
+            let arrow = arrow.as_deref().map(Arrow::parse).transpose().map_err(|e| e.to_string())?;
+            let (b, eid) = update(&mut |b| {
+                let id = b.connect(&a, &other, label.clone())?.id;
+                if let Some(w) = arrow {
+                    b.set_arrow(&a, &other, w)?;
+                }
+                Ok(id)
+            })?;
             let e = b.edges.iter().find(|e| e.id == eid).cloned();
             if let Some(e) = e {
                 let l = |id: &str| b.pin(id).map(|p| p.label()).unwrap_or_default();
-                println!("Connected \"{}\" — \"{}\" ({})", l(&e.from), l(&e.to), e.id);
+                println!("Connected \"{}\" {} \"{}\" ({})", l(&e.from), dash(e.arrow), l(&e.to), e.id);
             }
         }
         Cmd::Disconnect { a, b: other } => {

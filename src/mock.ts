@@ -299,11 +299,17 @@ export async function mock(cmd: string, a: Record<string, any>): Promise<unknown
       if (!old) {
         const e: Edge = { id: `e${b.next++}`, from: a.from, to: a.to };
         if (a.label) e.label = a.label;
+        if (a.arrow && a.arrow !== "none") e.arrow = a.arrow;
         b.edges.push(e);
       } else if (a.label !== null && a.label !== undefined) {
         // Same as recolo-core: a label replaces the old one, an empty one removes it.
         if (String(a.label).trim()) old.label = String(a.label).trim();
         else delete old.label;
+      }
+      if (old && a.arrow) {
+        const w = old.from === a.from ? a.arrow : ({ to: "from", from: "to" } as any)[a.arrow] ?? a.arrow;
+        if (w === "none") delete old.arrow;
+        else old.arrow = w;
       }
       return save(b);
     }

@@ -137,8 +137,8 @@ fn restore(app: State<App>, board: String, removed: Removed) -> Res<Change> {
 }
 
 #[tauri::command]
-fn connect(app: State<App>, board: String, from: String, to: String, label: Option<String>) -> Res<Change> {
-    ops::connect(&app.store, &board, &from, &to, label).map_err(e)
+fn connect(app: State<App>, board: String, from: String, to: String, label: Option<String>, arrow: Option<String>) -> Res<Change> {
+    ops::connect(&app.store, &board, &from, &to, label, arrow.as_deref()).map_err(e)
 }
 
 #[tauri::command]

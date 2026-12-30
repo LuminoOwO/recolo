@@ -25,6 +25,7 @@ export const COMMANDS: Command[] = [
   { id: "search", what: "Search all boards", keys: ["Ctrl+F", "/"] },
   { id: "folder", what: "New folder around the selection", keys: ["G", "Ctrl+G"] },
   { id: "string", what: "String mode on / off", keys: ["S"] },
+  { id: "arrow", what: "Arrow mode on / off (strings with an arrowhead)", keys: ["A"] },
   { id: "colour", what: "Next pushpin colour for the selection", keys: ["C"] },
   { id: "menu", what: "Menu for the selection (or the board)", keys: ["Shift+F10", "ContextMenu"] },
   { id: "duplicate", what: "Duplicate", keys: ["Ctrl+D"] },

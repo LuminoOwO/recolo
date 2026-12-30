@@ -1,4 +1,4 @@
-use recolo_core::{AiRule, Board, Kind, NewPin, Pin, PinPatch, Store};
+use recolo_core::{AiRule, Arrow, Board, Kind, NewPin, Pin, PinPatch, Store};
 use serde_json::{json, Map, Value};
 use std::path::Path;
 
@@ -128,8 +128,8 @@ file (path), dir (path), folder (title). Lands in the 'From Claude' tray unless 
         tool(
             "connect",
             "Connect pins",
-            "Draw a line between two pins (label optional). Connecting again just updates the label.",
-            json!({"from": s("Pin id or title"), "to": s("Pin id or title"), "label": s("Short label on the line")}),
+            "Draw a line between two pins (label and arrow optional). Connecting again just updates the label and arrow.",
+            json!({"from": s("Pin id or title"), "to": s("Pin id or title"), "label": s("Short label on the line"), "arrow": {"type": "string", "enum": ["to", "from", "both", "none"], "description": "Arrowheads: to = points at the 'to' pin (default: a plain string)"}}),
             &["from", "to"],
             false,
         ),
@@ -211,6 +211,7 @@ fn board_json(b: &Board) -> Value {
         "lines": b.edges.iter().map(|e| {
             let mut v = json!({"id": e.id, "from": label(&e.from), "to": label(&e.to)});
             if let Some(l) = &e.label { v["label"] = json!(l); }
+            if !e.arrow.is_none() { v["arrow"] = json!(e.arrow); }
             v
         }).collect::<Vec<_>>(),
     })
@@ -441,12 +442,14 @@ pub fn call_as(store: &Store, name: &str, a: &Value, local_files: bool) -> Resul
         "connect" => {
             let (from, to) = (req(a, "from")?.to_string(), req(a, "to")?.to_string());
             let label = arg(a, "label").map(String::from);
+            let arrow = arg(a, "arrow").map(Arrow::parse).transpose().map_err(e)?;
             let (b, edge) = store.update(&board()?, |b| {
                 let (f, t) = (find_writable(b, &from)?, find_writable(b, &to)?);
-                b.connect(&f, &t, label)
+                let edge = b.connect(&f, &t, label)?;
+                arrow.map_or(Ok(edge), |w| b.set_arrow(&f, &t, w))
             }).map_err(e)?;
             let l = |id: &str| b.pin(id).map(|p| p.label()).unwrap_or_default();
-            Ok(json!({"line": edge.id, "from": l(&edge.from), "to": l(&edge.to), "label": edge.label}))
+            Ok(json!({"line": edge.id, "from": l(&edge.from), "to": l(&edge.to), "label": edge.label, "arrow": edge.arrow}))
         }
         "disconnect" => {
             let (from, to) = (req(a, "from")?.to_string(), req(a, "to")?.to_string());

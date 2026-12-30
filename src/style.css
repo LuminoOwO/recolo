@@ -141,6 +141,11 @@ html[data-strings="hidden"] #strings, html[data-strings="hidden"] #strings-live.
 [hidden] { display: none !important; }
 #strings path, #strings-live path { fill: none; stroke-linecap: round; }
 #strings .string, #strings-live .string { stroke: var(--string); stroke-width: 2.4; filter: var(--string-glow); }
+#strings .head, #strings-live .head, #tags .head { fill: var(--string); stroke: var(--string); stroke-width: 2; stroke-linejoin: round; filter: var(--string-glow); }
+#strings .head.sel, #strings-live .head.sel, #tags .head.sel { fill: #2c8be0; stroke: #2c8be0; }
+#strings .head.shadow, #strings-live .head.shadow { fill: rgba(0, 0, 0, 0.28); filter: none; }
+#connect-bar { bottom: calc(22px + env(safe-area-inset-bottom, 0px)); left: 50%; transform: translateX(-50%); padding: 5px 6px 5px 12px; gap: 8px; color: var(--hud-text); text-shadow: var(--hud-glow); font-size: 12px; }
+#connect-bar .seg { margin: 0; }
 #strings .string.sel, #strings-live .string.sel { stroke: #2c8be0; stroke-width: 3.4; }
 #strings .string.rubber, #strings-live .string.rubber { stroke-dasharray: 6 5; }
 #strings .shadow, #strings-live .shadow { stroke: rgba(0, 0, 0, 0.28); stroke-width: 2.6; transform: translate(2px, 4px); }
@@ -442,6 +447,9 @@ html[data-strings="hidden"] #strings, html[data-strings="hidden"] #strings-live.
   .hud-br { bottom: calc(8px + env(safe-area-inset-bottom, 0px)); right: 8px; height: var(--tr-h, auto); align-items: stretch; }
   .hud-br .seg { display: flex; }
   #s-find { flex: 1 1 100%; max-width: none; }
+  #connect-bar { bottom: calc(var(--tr-h, 50px) * 2 + 32px + env(safe-area-inset-bottom, 0px)); width: max-content; max-width: calc(100vw - 16px); box-sizing: border-box; }
+  #connect-bar button { width: auto; padding: 0 10px; }
+  #connect-bar .seg button:not([aria-pressed="true"]) { display: inline-flex; }
   #toast { bottom: calc(var(--tr-h, 50px) * 2 + 32px + env(safe-area-inset-bottom, 0px)); }
   /* Every toolbar button is the same square, big enough to tap: 40 px, 34 px on narrow phones so the
      bottom row still fits in one line. */

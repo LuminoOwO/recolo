@@ -30,7 +30,11 @@ export interface Edge {
   from: string;
   to: string;
   label?: string;
+  /** Arrowheads: "to" points at the `to` pin; none: a plain string. */
+  arrow?: Arrow;
 }
+
+export type Arrow = "to" | "from" | "both" | "none";
 
 export interface Board {
   format: number;

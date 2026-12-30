@@ -75,14 +75,20 @@ pub const FOLDER_BAR: f64 = 34.0;
 /// Pushpin colours (also usable as tags).
 pub const COLORS: [&str; 6] = ["red", "blue", "green", "yellow", "purple", "grey"];
 
-/// Of two versions of the same pin, the one changed last (ties: a fixed, content-based choice, so
-/// every device picks the same one).
+/// Orders versions of the same thing changed at the same time, so every device picks the same one. The
+/// longer one counts as newer: an older Recolo that doesn't know a field yet drops it on its way
+/// through, and must not take it away from everyone.
+fn tie(v: &impl Serialize) -> (usize, String) {
+    let s = serde_json::to_string(v).unwrap_or_default();
+    (s.len(), s)
+}
+
+/// Of two versions of the same pin, the one changed last (ties: see `tie`).
 fn newer_pin<'a>(a: &'a Pin, b: &'a Pin) -> &'a Pin {
     if b.updated != a.updated {
         return if b.updated > a.updated { b } else { a };
     }
-    let (ja, jb) = (serde_json::to_string(a).unwrap_or_default(), serde_json::to_string(b).unwrap_or_default());
-    if jb > ja { b } else { a }
+    if tie(b) > tie(a) { b } else { a }
 }
 
 /// Three random-ish base-36 characters for new ids (no extra dependency: time, process and a counter, hashed).
@@ -249,9 +255,51 @@ pub struct Edge {
     pub to: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
+    #[serde(default, skip_serializing_if = "Arrow::is_none")]
+    pub arrow: Arrow,
     /// Last change (ms), for syncing between devices.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub updated: u64,
+}
+
+/// Which ends of a line have an arrowhead.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Arrow {
+    /// Points at `to`.
+    To,
+    /// Points at `from`.
+    From,
+    Both,
+    /// A plain string (also for kinds of arrows this version doesn't know).
+    #[default]
+    #[serde(other)]
+    None,
+}
+
+impl Arrow {
+    pub fn is_none(&self) -> bool {
+        *self == Arrow::None
+    }
+
+    pub fn parse(s: &str) -> Result<Arrow> {
+        Ok(match s.trim() {
+            "to" => Arrow::To,
+            "from" => Arrow::From,
+            "both" => Arrow::Both,
+            "none" | "" => Arrow::None,
+            _ => return err(format!("unknown arrow '{s}' (use to, from, both or none)")),
+        })
+    }
+
+    /// The same arrow seen from the other end.
+    pub fn flipped(self) -> Arrow {
+        match self {
+            Arrow::To => Arrow::From,
+            Arrow::From => Arrow::To,
+            a => a,
+        }
+    }
 }
 
 /// One board: what `board.json` holds.
@@ -966,9 +1014,27 @@ impl Board {
             }
             return Ok(e.clone());
         }
-        let edge = Edge { id: self.next_id("e"), from: a, to: b, label, updated: now_ms() };
+        let edge = Edge { id: self.next_id("e"), from: a, to: b, label, arrow: Arrow::None, updated: now_ms() };
         self.edges.push(edge.clone());
         Ok(edge)
+    }
+
+    /// Gives the line between two pins arrowheads (`To`: pointing at `b`), or takes them away.
+    pub fn set_arrow(&mut self, a: &str, b: &str, arrow: Arrow) -> Result<Edge> {
+        let (a, b) = (self.find_id(a)?, self.find_id(b)?);
+        for e in &mut self.edges {
+            let arrow = match (e.from == a && e.to == b, e.from == b && e.to == a) {
+                (true, _) => arrow,
+                (_, true) => arrow.flipped(),
+                _ => continue,
+            };
+            if e.arrow != arrow {
+                e.arrow = arrow;
+                e.updated = now_ms();
+            }
+            return Ok(e.clone());
+        }
+        err("these pins aren't connected")
     }
 
     /// Removes the line between two pins, or a line by id.
@@ -1087,7 +1153,7 @@ impl Board {
         for id in ids {
             let pick = match (mine.get(id), theirs.get(id)) {
                 (Some(a), Some(b)) => {
-                    if (b.updated, serde_json::to_string(b).unwrap_or_default()) > (a.updated, serde_json::to_string(a).unwrap_or_default()) { (*b).clone() } else { a.clone() }
+                    if (b.updated, tie(*b)) > (a.updated, tie(a)) { (*b).clone() } else { a.clone() }
                 }
                 (Some(a), None) => a.clone(),
                 (None, Some(b)) => (*b).clone(),
@@ -1190,5 +1256,32 @@ impl Board {
             .max()
             .unwrap_or(0);
         self.next = self.next.max(max + 1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn arrows_follow_the_pins_and_survive_old_versions() {
+        let mut b = Board::new("b", "B");
+        let mut pin = |t: &str| b.add_pin(NewPin { kind: Some(Kind::Note), text: t.into(), ..Default::default() }).unwrap().id;
+        let (x, y) = (pin("x"), pin("y"));
+        b.connect(&x, &y, None).unwrap();
+        assert!(!serde_json::to_string(&b).unwrap().contains("arrow"), "plain strings are saved as before");
+        assert_eq!(b.set_arrow(&x, &y, Arrow::To).unwrap().arrow, Arrow::To);
+        assert_eq!(b.set_arrow(&y, &x, Arrow::To).unwrap().arrow, Arrow::From, "seen from the other pin");
+        assert_eq!(b.connect(&y, &x, Some("l".into())).unwrap().arrow, Arrow::From, "a label keeps the arrow");
+        // A version without arrows hands the same line back without its arrow: it stays.
+        let mut old = b.clone();
+        old.edges[0].arrow = Arrow::None;
+        let (mut m, mut n) = (b.clone(), old.clone());
+        m.merge(&old);
+        n.merge(&b);
+        assert_eq!((m.edges[0].arrow, n.edges[0].arrow), (Arrow::From, Arrow::From));
+        // An arrow from the future is a plain string, not a broken board.
+        let e: Edge = serde_json::from_str(r#"{"id":"e1","from":"a","to":"b","arrow":"wavy"}"#).unwrap();
+        assert!(e.arrow.is_none());
     }
 }

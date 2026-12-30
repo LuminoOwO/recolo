@@ -4,6 +4,20 @@ Versions: a release with bug fixes only raises the last number (0.2.0 → 0.2.1)
 bigger changes raise the middle one (0.2.x → 0.3.0). Each version's section here becomes the
 text of its GitHub release.
 
+## [0.13.0] - 2026-12-30
+
+### Added
+- **Arrows:** strings with an arrowhead. They stay tied to their pins like strings do. Press A, or choose
+  Arrow in the bar that shows while you tie strings, then pick two pins: the arrow points at the second.
+- Any string can get an arrowhead later: click it, then Arrow (one end, the other, both, none).
+- `recolo connect A B --arrow to`, and Claude can read and draw arrows as well.
+
+### Changed
+- While you tie strings, a small bar says what to click next and has a Done button, instead of a message
+  that disappears.
+
+Update the server and all your devices: older versions show arrows as plain strings.
+
 ## [0.12.0] - 2026-12-30
 
 ### Added
