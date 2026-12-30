@@ -18,10 +18,12 @@
 mod bundle;
 mod model;
 pub mod ops;
+mod remind;
 mod store;
 
 pub use bundle::{bundle_name, is_bundle, Exported, BUNDLE_EXT};
 pub use model::*;
+pub use remind::{wall_time, Remind, Repeat};
 pub use store::*;
 
 use std::fmt;

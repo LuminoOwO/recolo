@@ -885,7 +885,7 @@ impl Server {
                         }
                         self.boards_changed();
                     }
-                    "list_boards" | "open_board" | "peek_boards" | "search" => {}
+                    "list_boards" | "open_board" | "peek_boards" | "reminders" | "search" => {}
                     "make_sub_board" | "set_sub_of" => {
                         self.changed(arg("board"));
                         self.boards_changed();

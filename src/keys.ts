@@ -27,6 +27,7 @@ export const COMMANDS: Command[] = [
   { id: "string", what: "String mode on / off", keys: ["S"] },
   { id: "arrow", what: "Arrow mode on / off (strings with an arrowhead)", keys: ["A"] },
   { id: "colour", what: "Next pushpin colour for the selection", keys: ["C"] },
+  { id: "remind", what: "Reminder for the selected pin (nothing selected: a new alarm)", keys: ["R"] },
   { id: "menu", what: "Menu for the selection (or the board)", keys: ["Shift+F10", "ContextMenu"] },
   { id: "duplicate", what: "Duplicate", keys: ["Ctrl+D"] },
   { id: "all", what: "Select everything", keys: ["Ctrl+A"] },

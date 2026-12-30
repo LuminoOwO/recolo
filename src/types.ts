@@ -21,6 +21,8 @@ export interface Pin {
   by?: string;
   /** What AI assistants (the MCP server) may do with it; absent: open. Folders pass it on. */
   ai?: AiRule;
+  /** Reminds at a time (or is an alarm). */
+  remind?: Remind;
   created: number;
   updated: number;
 }
@@ -96,6 +98,24 @@ export interface NewPin {
   h?: number;
   /** Into the From Claude tray (only without a folder and a spot), as pins from AI assistants arrive. */
   inbox?: boolean;
+  remind?: Remind;
+}
+
+export type Repeat = "once" | "daily" | "weekdays" | "weekly" | "monthly" | "yearly";
+
+/** When a pin reminds, and how far that got (recolo-core Remind). Times: "2027-01-31T08:00", wall clock. */
+export interface Remind {
+  at: string;
+  repeat?: Repeat;
+  /** Rings until someone reacts. */
+  loud?: boolean;
+  /** The pin is an alarm clock of its own. */
+  clock?: boolean;
+  off?: boolean;
+  /** Answered up to this time. */
+  seen?: string;
+  /** Put off until then. */
+  snooze?: string;
 }
 
 export interface PinPatch {

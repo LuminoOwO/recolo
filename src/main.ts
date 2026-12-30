@@ -12,6 +12,8 @@ import { boardRef, BOARD_URL, COLORS, FOLDED_H, FOLDED_W, FOLDER_H } from "./typ
 import { icons } from "./icons";
 import { applyCork } from "./cork";
 import { openPlayer, openViewer } from "./viewer";
+import { askReminder, reload as reloadReminders, startReminders } from "./reminders";
+import { badge, due, next, rhythm, switched, when } from "./remind";
 import { closeDialog, closeMenu, confirmBox, dialog, esc, h, menu, toast } from "./ui";
 
 // ---------- theme ----------
@@ -396,10 +398,13 @@ function inner(p: Pin): string {
   const b = S.board!;
   const aiBadge = p.ai === "read_only" ? `<span class="ai-badge" title="AI assistants can read this but not change it${p.kind === "folder" ? " (or anything inside)" : ""}">${icons.lock}</span>`
       : p.ai === "hidden" ? `<span class="ai-badge" title="Hidden from AI assistants${p.kind === "folder" ? " (with everything inside)" : ""}">${icons.eyeOff}</span>` : "";
-  const claude = (p.by === "claude" ? `<span class="by-claude" title="Pinned by Claude">${icons.claude}</span>` : "") + aiBadge;
+  const rb = badge(p);
+  const remBadge = rb ? `<span class="rem-badge${rb.due ? " due" : ""}" data-remind title="Reminder${p.remind!.repeat ? `, ${esc(rhythm(p.remind!))}` : ""} (click to change)">${icons.alarm}${esc(rb.text)}</span>` : "";
+  const claude = (p.by === "claude" ? `<span class="by-claude" title="Pinned by Claude">${icons.claude}</span>` : "") + aiBadge + remBadge;
   const pushpin = `<span class="pushpin c-${p.color ?? defaultColor[p.kind]}" data-pushpin title="Drag to tie string to another pin"></span>`;
   switch (p.kind) {
     case "note":
+      if (p.remind?.clock) return pushpin + claude + alarmCard(p);
       return `${pushpin}${claude}<div class="paper">${p.title ? `<div class="ttl">${esc(p.title)}</div>` : ""}<div class="body">${noteBody(p)}</div></div>`;
     case "link":
       if (boardRef(p)) return pushpin + claude + boardCard(boardRef(p)!);
@@ -437,12 +442,21 @@ function inner(p: Pin): string {
           <div class="ttl">${esc(p.title || "Folder")}</div>${kinds}
           <button class="unfold" data-unfold>Unfold</button></div>`;
       }
-      return `${pushpin}${aiBadge}<div class="window glass active frame">
+      return `${pushpin}${aiBadge}${remBadge}<div class="window glass active frame">
         <div class="title-bar" data-grab><div class="title-bar-text">${icons.dir}<span>${esc(p.title || "Folder")}</span><small title="${esc(inside.map(([k, c]) => `${c} ${KIND_WORDS[k][c === 1 ? 0 : 1]}`).join(", "))}">${n} pin${n === 1 ? "" : "s"}</small></div>
           <div class="title-bar-controls"><button aria-label="Minimize" title="Fold" data-fold></button></div></div>
         <div class="window-body"></div><span class="grip" data-grip title="Resize"></span></div>`;
     }
   }
+}
+
+/** An alarm: its time in big digits, how often it rings, and a switch. */
+function alarmCard(p: Pin): string {
+  const r = p.remind!, at = due(r) ?? next(r);
+  const id = `al-${p.id}`;
+  const soon = due(r) ? "now" : r.snooze && at === r.snooze ? `again ${when(at)}` : at && r.repeat ? `next: ${when(at)}` : "";
+  return `<div class="card alarm${r.off ? " off" : ""}${due(r) ? " due" : ""}"><div class="al-top"><span class="al-time">${esc(r.at.slice(11).replace(/^0/, ""))}</span><span class="al-switch"><input type="checkbox" id="${id}" data-alarm${r.off ? "" : " checked"}/><label for="${id}">${r.off ? "Off" : "On"}</label></span></div>
+    <div class="ttl">${esc(p.title || "Alarm")}</div>${p.text ? `<div class="desc">${esc(p.text)}</div>` : ""}<div class="sub">${esc(rhythm(r))}${soon && !r.off ? ` · ${esc(soon)}` : ""}</div></div>`;
 }
 
 // Kinds of pins, in the order a folder card lists them, with their icon and words.
@@ -570,7 +584,7 @@ function render() {
   vis.forEach((p, i) => {
     keep.add(p.id);
     let el = pinsEl.querySelector<HTMLElement>(`[data-id="${p.id}"]`);
-    const key = JSON.stringify([p.updated, p.title, p.text, p.url, p.path, p.asset, p.color, p.folded, p.w, p.h, p.by, p.kind === "folder" ? JSON.stringify(folderContents(p.id)) : loadingLinks.has(p.id), boardRef(p) ? [peeks.get(boardRef(p)!), boardName(boardRef(p)!)] : 0]);
+    const key = JSON.stringify([p.updated, p.title, p.text, p.url, p.path, p.asset, p.color, p.folded, p.w, p.h, p.by, p.kind === "folder" ? JSON.stringify(folderContents(p.id)) : loadingLinks.has(p.id), boardRef(p) ? [peeks.get(boardRef(p)!), boardName(boardRef(p)!)] : 0, p.remind ? [p.remind, badge(p), p.remind.clock && alarmCard(p)] : 0]);
     if (!el) {
       el = h("div", { "data-id": p.id });
       pinsEl.append(el);
@@ -1025,6 +1039,7 @@ function stepLabel(st: Step): string {
   if (keys.has("parent")) return "move into folder";
   if (keys.has("folded")) return "fold";
   if (keys.has("color") && keys.size === 1) return "colour";
+  if (keys.has("remind")) return "reminder";
   if ((keys.has("w") || keys.has("h")) && [...keys].every((k) => ["w", "h", "x", "y"].includes(k))) return "resize";
   return "edit";
 }
@@ -1109,13 +1124,14 @@ async function redo() {
   undoButtons();
 }
 
+let lastRem = "";
 function setBoard(b: Board) {
-  const switched = S.board?.id !== b.id;
-  if (!switched && S.board && b.rev < S.board.rev) return; // an older answer
+  const newBoard = S.board?.id !== b.id;
+  if (!newBoard && S.board && b.rev < S.board.rev) return; // an older answer
   S.board = b;
   S.base = structuredClone(b);
   updateTrash();
-  if (switched) {
+  if (newBoard) {
     undoButtons();
     if (!keepTrail) trail = [];
     rendered.clear();
@@ -1126,8 +1142,14 @@ function setBoard(b: Board) {
       localStorage.setItem("pb.board", b.id);
     } catch {}
   }
+  // Reminders set, changed, or gone with their pin.
+  const rem = b.id + JSON.stringify(b.pins.filter((p) => p.remind).map((p) => [p.id, p.title, p.text, p.remind]));
+  if (rem !== lastRem) {
+    lastRem = rem;
+    reloadReminders();
+  }
   render();
-  if (switched) {
+  if (newBoard) {
     let v: typeof S.view | null = null;
     try {
       v = JSON.parse(localStorage.getItem(`pb.view.${b.id}`) ?? "null");
@@ -1393,6 +1415,7 @@ async function editPin(id: string) {
   const p = byId(id);
   if (!p) return;
   if (boardRef(p)) return renameBoard(boardRef(p)!);
+  if (p.remind?.clock) return remindPin(id);
   const f = [{ name: "title", label: p.kind === "folder" ? "Name" : "Title", value: p.title ?? "" }];
   if (p.kind === "note") f.push({ name: "text", label: "Text", value: p.text ?? "", type: "textarea" } as any);
   if (p.kind === "link") f.push({ name: "text", label: "Description", value: p.text ?? "", type: "textarea" } as any);
@@ -1435,6 +1458,7 @@ function kindIcon(p?: Pin): string {
   if (!p) return "";
   if (isVideo(p)) return icons.video;
   if (boardRef(p)) return icons.boards;
+  if (p.remind?.clock) return icons.alarm;
   return ({ note: icons.note, link: icons.link, image: icons.image, file: icons.file, dir: icons.dir, folder: icons.dir } as Record<string, string>)[p.kind] ?? icons.note;
 }
 
@@ -1560,6 +1584,7 @@ function showTrash() {
 function label(p?: Pin) {
   if (!p) return "";
   if (boardRef(p) && !p.title) return boardName(boardRef(p)!) ?? "Board";
+  if (p.remind?.clock) return p.title || "Alarm";
   return p.title || (p.text ?? "").split("\n").find((l) => l.trim())?.replace(/^\s*[-*] \[.\]\s?/, "").slice(0, 40) || domain(p.url) || baseName(p.path) || plainAsset(p.asset) || p.kind;
 }
 
@@ -1575,6 +1600,7 @@ async function toggleCheck(id: string, line: number, on: boolean) {
 function openPin(id: string) {
   const p = byId(id);
   if (!p) return;
+  if (p.remind?.clock) return remindPin(id);
   if (p.kind === "note") return editNote(id);
   if (p.kind === "folder") return run(() => api.fold(S.board!.id, id, !p.folded));
   if (p.kind === "image") return viewPicture(id);
@@ -1643,7 +1669,7 @@ function pinMenu(id: string, x: number, y: number) {
   const b = S.board!.id;
   const swatches = `<span class="mi-icon"></span><span class="swatches">${COLORS.map((c) => `<button class="sw c-${c}" data-c="${c}" title="${c}" aria-label="${c}"></button>`).join("")}</span>`;
   const items = [
-    p.kind === "note" ? { label: "Edit text", icon: icons.note, hint: keyHint("open"), run: () => editNote(id) } : null,
+    p.kind === "note" && !p.remind?.clock ? { label: "Edit text", icon: icons.note, hint: keyHint("open"), run: () => editNote(id) } : null,
     ...(boardRef(p) ? boardItems(boardRef(p)!) : p.kind === "link" ? [{ label: "Open link", icon: icons.link, run: () => openPin(id) }, ...linkItems(id)] : []),
     p.kind === "image" ? { label: "View", icon: icons.image, hint: keyHint("open"), run: () => viewPicture(id) } : null,
     (p.kind === "file" || p.kind === "dir" || p.kind === "image") && !(platform === "android" && p.asset)
@@ -1657,6 +1683,9 @@ function pinMenu(id: string, x: number, y: number) {
     p.kind !== "folder" ? { label: S.selected.size > 1 ? "Duplicate pins" : "Duplicate", hint: keyHint("duplicate"), run: duplicate } : null,
     { label: "Copy as text", hint: "Ctrl+C", run: copySelected },
     canSave(p) ? { label: platform === "android" ? "Save to Downloads" : "Save a copy…", hint: keyHint("save"), run: () => saveCopy(id) } : null,
+    p.remind?.clock ? { label: p.remind.off ? "Switch on" : "Switch off", icon: icons.alarm, run: () => switchAlarm(id, !!p.remind!.off) }
+      : { label: p.remind ? "Change the reminder…" : "Remind me…", icon: icons.alarm, hint: keyHint("remind"), run: () => remindPin(id) },
+    p.remind && !p.remind.clock ? { label: "Remove the reminder", run: () => run(() => api.setReminder(b, id, null)) } : null,
     { label: "String to…", icon: icons.string, run: () => startConnect(id) },
     (() => {
       const n = S.board!.edges.filter((e) => e.from === id || e.to === id).length;
@@ -1782,10 +1811,41 @@ function pinBoard(at = centre()) {
   win.querySelector<HTMLInputElement>("#pb-name")!.focus();
 }
 
+/** Sets or changes a pin's reminder (an alarm: its time and name). */
+async function remindPin(id: string) {
+  closeMenu();
+  const p = byId(id);
+  if (!p) return;
+  const b = S.board!.id;
+  const v = await askReminder(label(p), p.remind, !!p.remind?.clock, p.title);
+  if (!v) return;
+  await grouped(async () => {
+    if (p.remind?.clock && v.title !== (p.title ?? "")) await run(() => api.updatePin(b, id, { title: v.title }));
+    await run(() => api.setReminder(b, id, v.remind));
+  });
+  if (v.remind && !v.remind.clock) toast(`Reminds you ${when(next(v.remind)!)}`);
+}
+
+/** A new alarm on the cork. */
+async function addAlarm(at = centre()) {
+  closeMenu();
+  const b = S.board!.id;
+  const v = await askReminder("", undefined, true);
+  if (!v?.remind) return;
+  const r = await run(() => api.addPin(b, { kind: "note", title: v.title || undefined, color: "blue", x: at.x - 110, y: at.y - 50, w: 220, remind: v.remind! }));
+  if (r?.pin) select([r.pin.id]);
+  toast(`Rings ${when(next(v.remind)!)}`);
+}
+
+function switchAlarm(id: string, on: boolean) {
+  const r = byId(id)?.remind;
+  if (r) run(() => api.setReminder(S.board!.id, id, switched(r, on)));
+}
+
 /** The + in the toolbar: what doesn't have a button of its own. */
 $("b-more").addEventListener("click", () => {
   const r = $("b-more").getBoundingClientRect();
-  menu(r.left, innerWidth <= 560 ? r.top - 60 : r.bottom + 4, [{ label: "Board…", icon: icons.boards, hint: keyHint("subboard"), run: () => pinBoard() }]);
+  menu(r.left, innerWidth <= 560 ? r.top - 86 : r.bottom + 4, [{ label: "Alarm…", icon: icons.alarm, hint: keyHint("remind"), run: () => addAlarm() }, { label: "Board…", icon: icons.boards, hint: keyHint("subboard"), run: () => pinBoard() }]);
 });
 $("b-back").addEventListener("click", goBack);
 
@@ -1989,6 +2049,7 @@ function planeMenu(x: number, y: number) {
     { label: platform === "desktop" ? "File on this computer…" : "File…", icon: icons.file, run: () => addFiles(at) },
     platform === "desktop" ? { label: "Folder on this computer…", icon: icons.dir, run: () => addFolder(at) } : null,
     platform === "desktop" ? { label: "Copy files into the board…", icon: icons.file, run: () => copyFilesIn(at) } : null,
+    { label: "Alarm here…", icon: icons.alarm, run: () => addAlarm(at) },
     { label: "Board here…", icon: icons.boards, hint: keyHint("subboard"), run: () => pinBoard(at) },
     { label: "Folder here…", icon: icons.newFolder, run: async () => {
       const v = await dialog("New folder", [{ name: "name", label: "Name" }], "Make folder");
@@ -2153,7 +2214,7 @@ let spaceDown = false;
 
 function interactive(t: EventTarget | null) {
   // Buttons on the board (Unfold, the string's Label / Cut bar, a folder's fold button) handle their own clicks.
-  return t instanceof Element && !!t.closest("input, textarea, a, select, label, button, [contenteditable], video[controls]");
+  return t instanceof Element && !!t.closest("input, textarea, a, select, label, button, [contenteditable], [data-remind], video[controls]");
 }
 
 plane.addEventListener("pointerdown", (e) => {
@@ -2747,12 +2808,14 @@ pinsEl.addEventListener("change", (e) => {
     const id = (t.closest(".pin") as HTMLElement).dataset.id!;
     toggleCheck(id, Number(t.dataset.line), t.checked);
   }
+  if (t.dataset.alarm !== undefined) switchAlarm((t.closest(".pin") as HTMLElement).dataset.id!, t.checked);
 });
 pinsEl.addEventListener("click", (e) => {
   const t = e.target as Element;
   const id = (t.closest(".pin") as HTMLElement | null)?.dataset.id;
   if (!id) return;
   if (t.closest("[data-fold]")) run(() => api.fold(S.board!.id, id, true));
+  if (t.closest("[data-remind]")) remindPin(id);
   if (t.closest("[data-ext]")) openExternal(id);
   if (t.closest("[data-convert]")) convertVideo(id, !!t.closest("[data-convert-play]"));
   if (t.closest("[data-settings]")) showSettings("Videos");
@@ -2814,7 +2877,7 @@ async function duplicate() {
   await grouped(async () => {
     for (const p of src) {
       const r = await run(() =>
-        api.addPin(b, { kind: p.kind, title: p.title, text: p.text, url: p.url, path: p.path, asset: p.asset, color: p.color, parent: p.parent, x: p.x + 24, y: p.y + 24, w: p.w }),
+        api.addPin(b, { kind: p.kind, title: p.title, text: p.text, url: p.url, path: p.path, asset: p.asset, color: p.color, parent: p.parent, x: p.x + 24, y: p.y + 24, w: p.w, remind: p.remind?.clock ? p.remind : undefined }),
       );
       if (r?.pin) made.push(r.pin.id);
     }
@@ -3000,6 +3063,7 @@ const ACTIONS: Record<string, () => unknown> = {
   string: () => (S.connect && !connectOnce && tieArrows ? setTie(false) : (S.connect || setTie(false), $("b-connect").click())),
   arrow: () => (S.connect && !tieArrows ? setTie(true) : (S.connect || setTie(true), $("b-connect").click())),
   colour: () => (S.selected.size ? nextColour() : false),
+  remind: () => (S.selected.size === 1 ? remindPin([...S.selected][0]) : S.selected.size ? false : addAlarm()),
   menu: () => keyMenu(),
   duplicate: () => duplicate(),
   all: () => select(S.board!.pins.filter((p) => !p.inbox && !hidden(p)).map((p) => p.id)),
@@ -3623,9 +3687,13 @@ addEventListener("pb-reload", () => reload());
       if (id === S.board?.id && !S.busy && !drag) reload();
       else if (peeks.has(id)) loadPeeks([id]);
       refreshBoards();
+      if (id !== S.board?.id) reloadReminders(1000);
     },
-    refreshBoards,
+    () => (refreshBoards(), reloadReminders(1000)),
   );
+  startReminders({ label, show: goToPin, saved: (b) => b.id === S.board?.id && setBoard(b) });
+  // "today 18:00" becomes red at 18:00, "tomorrow" becomes "today".
+  setInterval(() => !drag && S.board?.pins.some((p) => p.remind) && render(), 5000);
   if (!apiMod.onServer) startSyncDot();
   if (platform === "android") {
     // A share arrives while the app comes to the front; a big file takes a moment to copy, so look

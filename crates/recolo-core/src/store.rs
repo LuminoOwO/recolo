@@ -522,6 +522,16 @@ impl Store {
         p.is_file().then_some(p)
     }
 
+    /// All pins with a reminder or alarm, on every board.
+    pub fn reminders(&self) -> Result<Vec<Found>> {
+        let mut out = Vec::new();
+        for id in self.list()?.into_iter().map(|b| b.id) {
+            let b = self.load(&id)?;
+            out.extend(b.pins.iter().filter(|p| p.remind.is_some()).map(|p| Found { board: b.id.clone(), board_name: b.name.clone(), pin: p.clone() }));
+        }
+        Ok(out)
+    }
+
     /// Pins whose title, text, url or path contain the words (all of them), across boards or in one.
     pub fn search(&self, query: &str, board: Option<&str>) -> Result<Vec<Found>> {
         let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();

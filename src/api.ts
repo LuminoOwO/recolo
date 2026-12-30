@@ -1,7 +1,7 @@
 // Talks to the Rust side (src-tauri/src/lib.rs). As the web page of recolo-server it talks to
 // the server's API instead; in a plain browser (`npm run dev` for layout work) to an in-memory board.
 
-import type { Arrow, AiRule, Board, BoardSummary, Change, Edge, Found, NewPin, Peek, Pin, PinPatch, Removed, Shared } from "./types";
+import type { Arrow, AiRule, Board, BoardSummary, Change, Edge, Found, NewPin, Peek, Pin, PinPatch, Remind, Removed, Shared } from "./types";
 import { mock, mockEvents } from "./mock";
 
 /** Per-computer settings (the app's config folder, not the shared data folder). */
@@ -162,6 +162,12 @@ export const api = {
   setBoardAi: (board: string, share: boolean) => call<Change>("set_board_ai", { board, share }),
   /** What AI may do with these pins: open, read_only, hidden. */
   setAi: (board: string, ids: string[], rule: AiRule) => call<Change>("set_ai", { board, ids, rule }),
+  /** Sets a pin's reminder (null: takes it away). */
+  setReminder: (board: string, id: string, remind: Remind | null) => call<Change>("set_reminder", { board, id, remind }),
+  /** All pins with a reminder, on every board. */
+  reminders: () => call<Found[]>("reminders"),
+  /** Asks for attention outside the window (desktop app). */
+  notify: (title: string, body: string) => call<void>("notify", { title, body }),
   getLocation: () => call<{ current: string; chosen: string | null; system: string; env: boolean }>("get_location"),
   /** Choose the board folder (null: the system default), optionally copying the boards there; restarts the app. */
   setLocation: (dir: string | null, copy: boolean) => call<void>("set_location", { dir, copy }),

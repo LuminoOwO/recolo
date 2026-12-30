@@ -1,4 +1,4 @@
-use crate::{err, now_ms, Error, Result};
+use crate::{err, now_ms, Error, Remind, Result};
 use serde::{Deserialize, Serialize};
 
 /// What a pin is.
@@ -186,6 +186,9 @@ pub struct Pin {
     /// What AI assistants (the MCP server) may do with this pin; a folder's rule covers its pins.
     #[serde(default, skip_serializing_if = "AiRule::is_open")]
     pub ai: AiRule,
+    /// Reminds at a time (or is an alarm).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remind: Option<Remind>,
     pub created: u64,
     pub updated: u64,
 }
@@ -400,6 +403,7 @@ pub struct NewPin {
     /// Put it in the "From Claude" tray instead of on the board.
     pub inbox: bool,
     pub by: Option<String>,
+    pub remind: Option<Remind>,
 }
 
 /// Changes to a pin; `None` keeps the value. An empty string clears
@@ -620,6 +624,7 @@ impl Board {
     pub fn add_pin(&mut self, new: NewPin) -> Result<Pin> {
         let kind = new.kind.ok_or_else(|| Error("a new pin needs a kind".into()))?;
         let color = check_color(&new.color)?;
+        let remind = new.remind.clone().map(Remind::checked).transpose()?;
         let parent = match new.parent.as_deref().map(str::trim) {
             None | Some("") => None,
             Some(r) => Some(self.find_folder(r)?),
@@ -660,6 +665,7 @@ impl Board {
                     inbox: false,
                     by: None,
                     ai: AiRule::Open,
+                    remind: None,
                     created: 0,
                     updated: 0,
                 }
@@ -696,6 +702,7 @@ impl Board {
             inbox,
             by: new.by.and_then(opt),
             ai: AiRule::Open,
+            remind,
             created: now,
             updated: now,
         };
@@ -1229,6 +1236,15 @@ impl Board {
     pub fn set_ai(&mut self, id: &str, rule: AiRule) -> Result<Pin> {
         let p = self.pin_mut(id)?;
         p.ai = rule;
+        p.updated = now_ms();
+        Ok(p.clone())
+    }
+
+    /// Sets, changes or takes away a pin's reminder.
+    pub fn set_reminder(&mut self, id: &str, remind: Option<Remind>) -> Result<Pin> {
+        let remind = remind.map(Remind::checked).transpose()?;
+        let p = self.pin_mut(id)?;
+        p.remind = remind;
         p.updated = now_ms();
         Ok(p.clone())
     }

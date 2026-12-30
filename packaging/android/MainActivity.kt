@@ -5,6 +5,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.util.Log
+import android.webkit.WebView
 import androidx.activity.enableEdgeToEdge
 import org.json.JSONArray
 import org.json.JSONObject
@@ -18,12 +19,29 @@ class MainActivity : TauriActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
-    if (savedInstanceState == null) keepShared(intent)
+    if (savedInstanceState == null) {
+      keepShared(intent)
+      keepOpen(intent)
+    }
+  }
+
+  private var page: WebView? = null
+
+  override fun onWebViewCreate(webView: WebView) {
+    page = webView
+    webView.addJavascriptInterface(Reminders.Page(this), "RecoloAndroid")
+  }
+
+  /** A tap on a reminder: the page shows its pin. */
+  private fun keepOpen(intent: Intent?) {
+    Reminders.open = intent?.getStringExtra("open") ?: return
+    page?.evaluateJavascript("window.dispatchEvent(new Event('recolo-open'))", null)
   }
 
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     keepShared(intent)
+    keepOpen(intent)
   }
 
   private fun keepShared(intent: Intent?) {

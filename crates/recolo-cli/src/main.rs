@@ -1,7 +1,7 @@
 //! `recolo`: your boards from the terminal. Works while the app is open; it redraws by itself.
 
 use clap::{Parser, Subcommand};
-use recolo_core::{AiRule, Arrow, Board, Kind, NewPin, PinPatch, Store};
+use recolo_core::{AiRule, Arrow, Board, Kind, NewPin, PinPatch, Remind, Repeat, Store};
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -87,6 +87,20 @@ enum Cmd {
     Fold { folder: String },
     /// Unfold a folder
     Unfold { folder: String },
+    /// Be reminded of a pin on your devices: at a time ("2027-01-31 08:00"), or --off
+    Remind {
+        pin: String,
+        at: Option<String>,
+        /// once, daily, weekdays, weekly, monthly, yearly
+        #[arg(long, default_value = "once")]
+        repeat: String,
+        /// Ring like an alarm clock until someone reacts
+        #[arg(long)]
+        loud: bool,
+        /// Take the reminder away
+        #[arg(long, conflicts_with = "at")]
+        off: bool,
+    },
     /// Find pins on all boards (or the one given with -b)
     Search { words: Vec<String> },
     /// Save a board with its pictures as one file (default: "<name>.recolo" here)
@@ -349,6 +363,10 @@ fn run(cli: Cli) -> Result<(), String> {
                     AiRule::ReadOnly => " [read-only for AI]",
                     AiRule::Hidden => " [hidden from AI]",
                 };
+                let extra = match &p.remind {
+                    Some(r) => format!("{extra}  [reminder: {}]", r.describe()),
+                    None => extra,
+                };
                 println!("{}{:<5} {:<6} {}{state}{ai}{extra}", "  ".repeat(indent), p.id, p.kind.name(), p.label());
             };
             if tree {
@@ -500,6 +518,19 @@ fn run(cli: Cli) -> Result<(), String> {
         Cmd::Disconnect { a, b: other } => {
             update(&mut |b| Ok(b.disconnect(&a, Some(&other))?.id))?;
             println!("Removed the line");
+        }
+        Cmd::Remind { pin, at, repeat, loud, off } => {
+            let r = match at {
+                Some(at) => Some(Remind { at, repeat: Repeat::parse(&repeat).map_err(|e| e.to_string())?, loud, ..Default::default() }.checked().map_err(|e| e.to_string())?),
+                None if off => None,
+                None => return Err("say when, like \"2027-01-31 08:00\" (or --off)".into()),
+            };
+            let (b, id) = update(&mut |b| {
+                let id = b.find_id(&pin)?;
+                b.set_reminder(&id, r.clone())?;
+                Ok(id)
+            })?;
+            print_pin(json, &b, &id, "Changed");
         }
         Cmd::Fold { folder } => {
             let (b, id) = update(&mut |b| Ok(b.set_folded(&folder, true)?.id))?;

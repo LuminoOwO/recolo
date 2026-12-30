@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Adds Recolo's own bits to the Android project `tauri android init` generates (it isn't kept in
-git): our MainActivity (takes things shared from other apps) and the share-menu entries in the
-manifest. Run after `tauri android init`; running it twice changes nothing."""
+git): our MainActivity (takes things shared from other apps), reminders (Reminders.kt), and what
+both need in the manifest. Run after `tauri android init`; running it twice changes nothing."""
 import pathlib
 import shutil
 import sys
@@ -15,6 +15,10 @@ activity = next(main.glob("java/**/MainActivity.kt"), None)
 if activity is None:
     sys.exit("MainActivity.kt not found")
 shutil.copy(root / "packaging/android/MainActivity.kt", activity)
+
+shutil.copy(root / "packaging/android/Reminders.kt", activity.parent)
+(main / "res/drawable").mkdir(parents=True, exist_ok=True)
+shutil.copy(root / "packaging/android/ic_reminder.xml", main / "res/drawable")
 
 manifest = main / "AndroidManifest.xml"
 xml = manifest.read_text()
@@ -34,5 +38,31 @@ SHARE = """
 if "android.intent.action.SEND" not in xml:
     end = xml.index("</intent-filter>") + len("</intent-filter>")
     xml = xml[:end] + SHARE + xml[end:]
-    manifest.write_text(xml)
+PERMISSIONS = """
+    <!-- Reminders and alarms. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+"""
+RECEIVERS = """
+        <receiver android:name=".ReminderReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
+        <activity android:name=".AlarmActivity" android:exported="false" android:excludeFromRecents="true"
+            android:launchMode="singleInstance" android:taskAffinity="" android:theme="@android:style/Theme.Material.NoActionBar" />
+"""
+if "POST_NOTIFICATIONS" not in xml:
+    end = xml.index(">", xml.index("<manifest")) + 1
+    xml = xml[:end] + PERMISSIONS + xml[end:]
+    end = xml.index("</activity>") + len("</activity>")
+    xml = xml[:end] + RECEIVERS + xml[end:]
+manifest.write_text(xml)
 print(f"patched {activity.relative_to(root)} and {manifest.relative_to(root)}")

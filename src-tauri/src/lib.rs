@@ -591,6 +591,44 @@ fn set_board_ai(app: State<App>, board: String, share: bool) -> Res<Change> {
     ops::set_board_ai(&app.store, &board, share).map_err(e)
 }
 
+#[tauri::command]
+fn set_reminder(app: State<App>, board: String, id: String, remind: Option<recolo_core::Remind>) -> Res<Change> {
+    ops::set_reminder(&app.store, &board, &id, remind).map_err(e)
+}
+
+/// All pins with a reminder, on every board.
+#[tauri::command]
+fn reminders(app: State<App>) -> Res<Vec<recolo_core::Found>> {
+    app.store.reminders().map_err(e)
+}
+
+/// A reminder is due while the window may be out of sight: asks for attention (the taskbar button
+/// flashes), and on Linux shows a notification of the desktop. Phones have their own (Reminders.kt).
+#[tauri::command]
+async fn notify(handle: tauri::AppHandle, title: String, body: String) {
+    #[cfg(desktop)]
+    if let Some(w) = handle.webview_windows().values().next() {
+        let _ = w.request_user_attention(Some(tauri::UserAttentionType::Critical));
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let show = async {
+            let c = zbus::Connection::session().await?;
+            let hints = std::collections::HashMap::from([("urgency", zbus::zvariant::Value::U8(2))]);
+            let to = Some("org.freedesktop.Notifications");
+            // The body may hold markup: what someone wrote on a pin is text.
+            let body = body.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+            c.call_method(to, "/org/freedesktop/Notifications", to, "Notify", &("Recolo", 0u32, "recolo-app", title, body, Vec::<String>::new(), hints, -1i32)).await?;
+            Ok::<(), zbus::Error>(())
+        };
+        if let Err(x) = show.await {
+            eprintln!("recolo: no desktop notification: {x}");
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = (&handle, title, body);
+}
+
 /// What AI may do with these pins: "open", "read_only" or "hidden" (folders pass it on).
 #[tauri::command]
 fn set_ai(app: State<App>, board: String, ids: Vec<String>, rule: String) -> Res<Change> {
@@ -992,6 +1030,9 @@ pub fn run() {
             get_settings,
             set_board_ai,
             set_ai,
+            set_reminder,
+            reminders,
+            notify,
             get_location,
             set_location,
             set_settings,

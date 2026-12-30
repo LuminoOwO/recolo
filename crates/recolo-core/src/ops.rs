@@ -2,7 +2,7 @@
 //! `recolo-server` (its web page and sync API): the same code, so they behave the same.
 //! `dispatch` runs one by name with JSON arguments (camelCase keys, as the frontend sends them).
 
-use crate::{err, model::*, store::{Peek, Store}, Error, Result};
+use crate::{err, model::*, store::{Peek, Store}, Error, Remind, Result};
 use base64::Engine;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -263,6 +263,10 @@ pub fn set_board_ai(store: &Store, board: &str, share: bool) -> Result<Change> {
     })
 }
 
+pub fn set_reminder(store: &Store, board: &str, id: &str, remind: Option<Remind>) -> Result<Change> {
+    change(store, board, |b| Ok(Some(b.set_reminder(id, remind)?.id)))
+}
+
 pub fn set_ai(store: &Store, board: &str, ids: &[String], rule: &str) -> Result<Change> {
     let rule = AiRule::parse(rule)?;
     change(store, board, |b| {
@@ -337,6 +341,8 @@ pub fn dispatch(store: &Store, caller: Caller, cmd: &str, a: &Value) -> Result<V
         "link_picture" => out(link_picture(store, board()?, s(a, "id")?, s(a, "name")?, s(a, "data")?)?),
         "add_paths" if caller.local_files => out(add_paths(store, board()?, &de::<Vec<String>>(a, "paths")?, f(a, "x").unwrap_or(0.0), f(a, "y").unwrap_or(0.0), opt_s(a, "parent"), by)?),
         "add_paths" => err("files and folders can only be pinned in the desktop app"),
+        "set_reminder" => out(set_reminder(store, board()?, s(a, "id")?, de(a, "remind")?)?),
+        "reminders" => Ok(serde_json::to_value(store.reminders()?)?),
         "search" => Ok(serde_json::to_value(store.search(s(a, "query")?, None)?)?),
         "set_board_ai" => out(set_board_ai(store, board()?, a.get("share").and_then(Value::as_bool).unwrap_or(false))?),
         "set_ai" => out(set_ai(store, board()?, &de::<Vec<String>>(a, "ids")?, s(a, "rule")?)?),
@@ -349,7 +355,7 @@ pub fn commands() -> Value {
     json!([
         "list_boards", "open_board", "create_board", "rename_board", "delete_board", "set_default_board", "make_sub_board", "peek_boards", "set_sub_of", "add_pin", "update_pin",
         "move_pins", "set_parent", "remove_pins", "trash_restore", "trash_purge", "put_back", "restore", "connect", "disconnect", "fold", "make_folder",
-        "import_image", "link_picture", "add_paths", "search", "set_board_ai", "set_ai"
+        "import_image", "link_picture", "add_paths", "search", "set_board_ai", "set_ai", "set_reminder", "reminders"
     ])
 }
 

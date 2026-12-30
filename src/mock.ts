@@ -79,7 +79,7 @@ function addPin(b: Board, n: NewPin): Pin {
   const f = n.parent ? b.pins.find((x) => x.id === n.parent) : undefined;
   const x = n.x ?? (inbox ? 0 : f ? f.x + 20 + 30 * kids(b, f.id).length : 100);
   const y = n.y ?? (inbox ? 0 : f ? f.y + 40 : 100);
-  const pin: Pin = { id, kind: n.kind, x: Math.round(x), y: Math.round(y), w, created: t, updated: t, title: n.title, text: n.text, url: n.url, path: n.path, asset: n.asset, color: n.color, parent: n.parent };
+  const pin: Pin = { id, kind: n.kind, x: Math.round(x), y: Math.round(y), w, created: t, updated: t, title: n.title, text: n.text, url: n.url, path: n.path, asset: n.asset, color: n.color, parent: n.parent, remind: n.remind };
   if (inbox) pin.inbox = true;
   if (n.kind === "folder") pin.h = n.h ?? FOLDER_H;
   b.pins.push(pin);
@@ -289,6 +289,9 @@ export async function mock(cmd: string, a: Record<string, any>): Promise<unknown
       b.trash = ids ? (b.trash ?? []).filter((t) => !ids.includes(t.id)) : [];
       return save(b);
     }
+    case "set_reminder": { const b = board(a.board), p = b.pins.find((x) => x.id === a.id)!; if (a.remind) p.remind = a.remind; else delete p.remind; p.updated = now(); return save(b, p.id); }
+    case "reminders": board("project-ideas"); return boards.flatMap((b) => b.pins.filter((p) => p.remind).map((p) => ({ board: b.id, board_name: b.name, pin: clone(p) })));
+    case "notify": return null;
     case "search": {
       const words = String(a.query).toLowerCase().split(/\s+/).filter(Boolean);
       return boards.flatMap((b) =>

@@ -4,6 +4,25 @@ Versions: a release with bug fixes only raises the last number (0.2.0 → 0.2.1)
 bigger changes raise the middle one (0.2.x → 0.3.0). Each version's section here becomes the
 text of its GitHub release.
 
+## [0.16.0] - 2026-12-30
+
+### Added
+- **Reminders:** any pin can remind you, once or every day, weekday, week, month or year ("Remind me…" in its
+  menu, or R). A badge on the pin says when. When it's time, a small window comes up with Done, In 10 min and
+  Show, without getting in the way of what you're doing.
+- **Alarms:** + → Alarm… puts an alarm clock on the cork, with its time in big digits and a switch.
+- "Ring like an alarm until I react" works for both.
+- **Android** shows real notifications, also while Recolo is closed and after a restart of the phone. Alarms ring
+  through the alarm volume and show over the lock screen; after ten minutes they go quiet but stay visible.
+  Recolo asks for permission to notify when there's a first reminder.
+- On Linux a desktop notification appears when the window isn't in front; on Windows the taskbar button flashes.
+- `recolo remind "Shop" "2027-01-31 08:00" --repeat weekly`, and AI assistants can set reminders on boards you share
+  with them.
+
+Times are local to each device. On computers Recolo has to be running to remind you; anything missed comes up at the
+next start. A phone learns of a reminder set somewhere else when Recolo is next opened there. Update the server and
+all your devices: older versions show an alarm as an empty note and lose reminders on pins they change.
+
 ## [0.15.0] - 2026-12-30
 
 ### Added

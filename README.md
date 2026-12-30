@@ -35,6 +35,7 @@ they never mess up your layout.
 - **Keys:** `N` new note, `Enter` open, `F2` edit, `Delete` remove, `Ctrl+D` duplicate, `Ctrl+C`/`Ctrl+X` copy/cut as text,
   `Ctrl+G` folder around the selection, `Ctrl+A` select all, `Tab` next pin, arrow keys move the selection (Shift: further),
   `Home`/`Ctrl+0` show everything, `F` zoom to the selection, `Esc` close/cancel. `?` (or right-click the cork) lists them all.
+- **Reminders:** `R` (or "Remind me…" in a pin's menu) sets one, once or repeating; + → Alarm… makes an alarm clock. Android notifies you even when Recolo is closed; on a computer it has to be running.
 - **Boards:** the Boards button switches, makes, renames and deletes boards.
 
 ## The `recolo` command
@@ -53,6 +54,7 @@ recolo fold "Homelab rack"
 recolo mv p7 --in "Homelab rack"            # or --out, or --at 400,300
 recolo ls --tree
 recolo search undervolt
+recolo remind "TLP" "2027-01-31 08:00" --repeat weekly   # --loud rings; --off takes it away
 recolo export notes.recolo            # the board with its pictures as one file; recolo import makes a board from it
 recolo rm p7
 recolo boards / recolo board new "Homelab" / recolo -b homelab ls

@@ -1,4 +1,4 @@
-use recolo_core::{AiRule, Arrow, Board, Kind, NewPin, Pin, PinPatch, Store};
+use recolo_core::{AiRule, Arrow, Board, Kind, NewPin, Pin, PinPatch, Remind, Repeat, Store};
 use serde_json::{json, Map, Value};
 use std::path::Path;
 
@@ -60,6 +60,23 @@ pub fn list_as(local_files: bool) -> Vec<Value> {
     tools
 }
 
+const REMIND_AT: &str = "Reminds the user on their devices at this time: their local time, like 2027-01-31 08:00";
+
+fn repeat() -> Value {
+    json!({"type": "string", "enum": ["once", "daily", "weekdays", "weekly", "monthly", "yearly"], "description": "With remind_at: how often"})
+}
+
+/// The reminder in a call's arguments: not mentioned, taken away (""), or set.
+fn reminder(a: &Value, now: Option<&Remind>) -> recolo_core::Result<Option<Option<Remind>>> {
+    let every = arg(a, "repeat").map(Repeat::parse).transpose()?;
+    Ok(match (arg(a, "remind_at"), now) {
+        (Some(""), _) => Some(None),
+        (Some(at), old) => Some(Some(Remind { at: at.into(), repeat: every.unwrap_or_default(), loud: old.is_some_and(|r| r.loud), clock: old.is_some_and(|r| r.clock), ..Default::default() }.checked()?)),
+        (None, Some(old)) if every.is_some() => Some(Some(Remind { repeat: every.unwrap_or_default(), ..old.clone() })),
+        _ => None,
+    })
+}
+
 fn list_all() -> Vec<Value> {
     vec![
         tool("list_boards", "List boards", "All of the user's Recolo boards (their pinboard) with pin counts and how many of Claude's pins wait in each tray.", json!({}), &[], true),
@@ -104,6 +121,8 @@ file (path), dir (path), folder (title). Lands in the 'From Claude' tray unless 
                 "x": n("Board x (with y: place it there)"),
                 "y": n("Board y"),
                 "place_on_board": b("Put it on the board at a free spot instead of the tray"),
+                "remind_at": s(REMIND_AT),
+                "repeat": repeat(),
             }),
             &["kind"],
             false,
@@ -112,8 +131,8 @@ file (path), dir (path), folder (title). Lands in the 'From Claude' tray unless 
         tool(
             "update_pin",
             "Change a pin",
-            "Change title, text, url, path or colour. An empty string clears it.",
-            json!({"pin": s("Pin id or title"), "title": s(""), "text": s(""), "url": s(""), "path": s(""), "color": s("")}),
+            "Change title, text, url, path, colour or reminder. An empty string clears it.",
+            json!({"pin": s("Pin id or title"), "title": s(""), "text": s(""), "url": s(""), "path": s(""), "color": s(""), "remind_at": s(REMIND_AT), "repeat": repeat()}),
             &["pin"],
             false,
         ),
@@ -182,6 +201,9 @@ fn pin_json(b: &Board, p: &Pin) -> Value {
         if let Some(v) = v {
             m.insert(k.into(), json!(v));
         }
+    }
+    if let Some(r) = &p.remind {
+        m.insert("reminder".into(), json!(r.describe()));
     }
     if let Some(f) = p.parent.as_deref().and_then(|f| b.pin(f)) {
         m.insert("folder".into(), json!(format!("{} ({})", f.label(), f.id)));
@@ -385,6 +407,7 @@ pub fn call_as(store: &Store, name: &str, a: &Value, local_files: bool) -> Resul
                 x: num(a, "x"),
                 y: num(a, "y"),
                 by: Some("claude".into()),
+                remind: reminder(a, None).map_err(e)?.flatten(),
                 ..Default::default()
             };
             if kind == Kind::Link {
@@ -449,6 +472,9 @@ pub fn call_as(store: &Store, name: &str, a: &Value, local_files: bool) -> Resul
             };
             let (b, p) = store.update(&board()?, |b| {
                 let id = find_writable(b, &pin)?;
+                if let Some(r) = reminder(a, b.pin(&id).and_then(|p| p.remind.as_ref()))? {
+                    b.set_reminder(&id, r)?;
+                }
                 b.update_pin(&id, patch)
             }).map_err(e)?;
             Ok(pin_view(store, &b, &p.id))
@@ -580,6 +606,19 @@ mod tests {
         // The other way round: the sub-board is shared, the board around it isn't.
         st.update(&main, |b| { b.set_ai_share(false); Ok(()) }).unwrap();
         assert!(!call(&st, "list_boards", &json!({})).unwrap().to_string().contains(&main));
+    }
+
+    #[test]
+    fn claude_can_set_reminders() {
+        let d = tempfile::tempdir().unwrap();
+        let st = shared_store(&d);
+        let v = call(&st, "pin", &json!({"kind": "note", "text": "bins out", "remind_at": "2027-1-31 7:30", "repeat": "weekly"})).unwrap();
+        assert_eq!(v["reminder"], json!("2027-01-31 07:30, weekly"));
+        let id = v["id"].clone();
+        assert!(call(&st, "update_pin", &json!({"pin": id, "remind_at": "tomorrow"})).is_err());
+        assert_eq!(call(&st, "update_pin", &json!({"pin": id, "repeat": "daily"})).unwrap()["reminder"], json!("2027-01-31 07:30, daily"));
+        assert_eq!(call(&st, "update_pin", &json!({"pin": id, "title": "Bins"})).unwrap()["reminder"], json!("2027-01-31 07:30, daily"));
+        assert!(call(&st, "update_pin", &json!({"pin": id, "remind_at": ""})).unwrap().get("reminder").is_none());
     }
 
     #[test]
