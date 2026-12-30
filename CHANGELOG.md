@@ -4,6 +4,20 @@ Versions: a release with bug fixes only raises the last number (0.2.0 → 0.2.1)
 bigger changes raise the middle one (0.2.x → 0.3.0). Each version's section here becomes the
 text of its GitHub release.
 
+## [0.12.0] - 2026-12-30
+
+### Added
+- **Links show a preview:** the title, a short description and the picture of the page, for example the
+  product photo of an Amazon listing. New links load it by themselves; for links already on a board, use
+  "Load a preview" in their menu (works on several at once). The picture is kept in the board, so it syncs
+  and shows offline.
+- **A picture of your own for a link:** "Choose a picture…" in its menu.
+- Links have a description you can edit. Changing the address loads the preview of the new page.
+- Claude can look at the preview picture of a link, like at other pictures.
+
+Loading a preview asks the website once, like opening the page does. Switch it off in Settings → Board. On
+the server's web page, the server loads the preview, and never from addresses in its own network.
+
 ## [0.11.0] - 2026-12-30
 
 ### Added

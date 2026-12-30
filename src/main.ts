@@ -7,7 +7,7 @@ import { smartSnap, SNAP_PX, type Guide } from "./snap";
 import { loadGrid, saveGrid } from "./grid";
 import { COMMANDS, FIXED, commandOf, keyHint, keysOf, showKey } from "./keys";
 import { openSettings, syncLine, watchSync } from "./settings";
-import type { Board, BoardSummary, Edge, Found, Kind, Pin, Shared } from "./types";
+import type { Board, BoardSummary, Change, Edge, Found, Kind, NewPin, Pin, Shared } from "./types";
 import { COLORS, FOLDED_H, FOLDED_W, FOLDER_H } from "./types";
 import { icons } from "./icons";
 import { applyCork } from "./cork";
@@ -85,6 +85,7 @@ app.innerHTML = `
 <div id="drop-hint" hidden><div>Drop to pin here</div></div>
 <input id="file-image" type="file" accept="image/*" multiple hidden />
 <input id="file-any" type="file" multiple hidden />
+<input id="file-link" type="file" accept="image/*" hidden />
 `;
 
 const plane = document.getElementById("plane")!;
@@ -398,8 +399,8 @@ function inner(p: Pin): string {
     case "note":
       return `${pushpin}${claude}<div class="paper">${p.title ? `<div class="ttl">${esc(p.title)}</div>` : ""}<div class="body">${noteBody(p)}</div></div>`;
     case "link":
-      return `${pushpin}${claude}<div class="card link"><div class="strip"><span class="ico">${icons.globe}</span><span>${esc(domain(p.url))}</span></div>
-        <div class="ttl">${esc(p.title || domain(p.url))}</div><div class="sub" title="${esc(p.url)}">${esc(p.url)}</div></div>`;
+      return `${pushpin}${claude}<div class="card link">${p.asset ? `<div class="shot"><img src="${esc(assetUrlNow(b.id, p.asset))}" alt="" draggable="false" loading="lazy"/></div>` : ""}<div class="strip"><span class="ico">${icons.globe}</span><span>${esc(domain(p.url))}</span>${loadingLinks.has(p.id) ? `<span class="loading" role="status">loading preview…</span>` : ""}</div>
+        <div class="ttl">${esc(p.title || domain(p.url))}</div>${p.text ? `<div class="desc">${esc(p.text)}</div>` : ""}<div class="sub" title="${esc(p.url)}">${esc(p.url)}</div></div>`;
     case "image": {
       const src = p.asset ? assetUrlNow(b.id, p.asset) : p.url ?? "";
       const gif = isGifSrc(src) ? `<button class="gif-btn" data-gif hidden title="Pause" aria-label="Pause the GIF">⏸</button>` : "";
@@ -475,7 +476,7 @@ function render() {
   vis.forEach((p, i) => {
     keep.add(p.id);
     let el = pinsEl.querySelector<HTMLElement>(`[data-id="${p.id}"]`);
-    const key = JSON.stringify([p.updated, p.title, p.text, p.url, p.path, p.asset, p.color, p.folded, p.w, p.h, p.by, p.kind === "folder" ? JSON.stringify(folderContents(p.id)) : 0]);
+    const key = JSON.stringify([p.updated, p.title, p.text, p.url, p.path, p.asset, p.color, p.folded, p.w, p.h, p.by, p.kind === "folder" ? JSON.stringify(folderContents(p.id)) : loadingLinks.has(p.id)]);
     if (!el) {
       el = h("div", { "data-id": p.id });
       pinsEl.append(el);
@@ -1024,8 +1025,50 @@ async function addLink(at = centre(), url = "") {
   ], "Pin");
   if (!v || !v.url.trim()) return;
   const u = /^[a-z][a-z0-9+.-]*:/i.test(v.url.trim()) ? v.url.trim() : `https://${v.url.trim()}`;
-  run(() => api.addPin(S.board!.id, { kind: "link", url: u, title: v.title, x: at.x - 130, y: at.y - 50 }));
+  pinLink({ url: u, title: v.title, x: at.x - 130, y: at.y - 50 });
 }
+
+/** Pins a web link and (Settings → Board) loads its preview: title, description, picture. Both are
+ * one undo step. */
+async function pinLink(pin: Omit<NewPin, "kind">) {
+  const merge = groupKey ?? `link${Date.now()}${Math.random()}`;
+  const r = await run(() => api.addPin(S.board!.id, { kind: "link", ...pin }), { merge });
+  if (r?.pin && grid.previews && /^https?:/i.test(pin.url ?? "")) loadPreviews([r.pin.id], { merge });
+}
+
+const loadingLinks = new Set<string>();
+/** Loads the previews of links, one after the other. Without `say`, a page without one is fine. */
+async function loadPreviews(ids: string[], opts: { merge?: string; again?: boolean; say?: boolean } = {}) {
+  const board = S.board!.id;
+  let failed = "";
+  ids.forEach((id) => loadingLinks.add(id));
+  render();
+  for (const id of ids) {
+    let c: Change | null = null;
+    try {
+      c = await api.linkPreview(board, id, !!opts.again);
+    } catch (err) {
+      failed ||= String(err);
+    }
+    loadingLinks.delete(id);
+    if (S.board?.id !== board) continue;
+    // Loading took a while: only what the preview changed counts for undo, not what was done meanwhile.
+    if (c && c.board.rev >= S.board.rev) await run(async () => c!, { merge: opts.merge });
+    else if (c) await reload();
+    render();
+  }
+  if (failed && opts.say) toast(`No preview: ${failed}`, "error");
+}
+
+let pictureFor = "";
+$("file-link").addEventListener("change", (e) => {
+  const input = e.target as HTMLInputElement, file = input.files?.[0], id = pictureFor;
+  input.value = "";
+  if (!file || !S.board) return;
+  const board = S.board.id, reader = new FileReader();
+  reader.onload = () => run(() => api.linkPicture(board, id, file.name, String(reader.result)));
+  reader.readAsDataURL(file);
+});
 
 /** Where we run: the desktop app, the Android app, or a browser (the server's page / dev preview). */
 let platform: "desktop" | "android" | "web" = "web";
@@ -1187,10 +1230,16 @@ async function editPin(id: string) {
   if (!p) return;
   const f = [{ name: "title", label: p.kind === "folder" ? "Name" : "Title", value: p.title ?? "" }];
   if (p.kind === "note") f.push({ name: "text", label: "Text", value: p.text ?? "", type: "textarea" } as any);
+  if (p.kind === "link") f.push({ name: "text", label: "Description", value: p.text ?? "", type: "textarea" } as any);
   if (p.kind === "link" || (p.kind === "image" && !p.asset)) f.push({ name: "url", label: "Address", value: p.url ?? "" });
   if ((p.kind === "file" && !p.asset) || p.kind === "dir") f.push({ name: "path", label: "Path", value: p.path ?? "" });
   const v = await dialog(`Edit ${p.kind}`, f, "Save");
-  if (v) run(() => api.updatePin(S.board!.id, id, v));
+  if (!v) return;
+  if (p.kind !== "link" || v.url.trim() === (p.url ?? "")) return void run(() => api.updatePin(S.board!.id, id, v));
+  // Another address: the old page's picture goes, and what came from that page (left as it was) is
+  // replaced by the new one's.
+  const merge = `edit${Date.now()}`, again = !!p.asset && v.title === (p.title ?? "") && v.text === (p.text ?? "");
+  if ((await run(() => api.updatePin(S.board!.id, id, { ...v, asset: "" }), { merge })) && grid.previews) loadPreviews([id], { merge, again });
 }
 
 async function removeSelected() {
@@ -1387,6 +1436,15 @@ function viewPicture(id: string) {
   });
 }
 
+function linkItems(id: string) {
+  const links = [...S.selected].filter((i) => byId(i)?.kind === "link"), many = links.length > 1, has = !!byId(id)?.asset;
+  return [
+    { label: many ? `Load ${links.length} previews` : has ? "Load the preview again" : "Load a preview", icon: icons.image, run: () => loadPreviews(links, { again: !many && has, say: true, merge: `preview${Date.now()}` }) },
+    many ? null : { label: has ? "Another picture…" : "Choose a picture…", run: () => ((pictureFor = id), $("file-link").click()) },
+    !many && has ? { label: "Remove the picture", run: () => run(() => api.updatePin(S.board!.id, id, { asset: "" })) } : null,
+  ];
+}
+
 function pinMenu(id: string, x: number, y: number) {
   const p = byId(id);
   if (!p) return;
@@ -1396,6 +1454,7 @@ function pinMenu(id: string, x: number, y: number) {
   const items = [
     p.kind === "note" ? { label: "Edit text", icon: icons.note, hint: keyHint("open"), run: () => editNote(id) } : null,
     p.kind === "link" ? { label: "Open link", icon: icons.link, run: () => openPin(id) } : null,
+    ...(p.kind === "link" ? linkItems(id) : []),
     p.kind === "image" ? { label: "View", icon: icons.image, hint: keyHint("open"), run: () => viewPicture(id) } : null,
     (p.kind === "file" || p.kind === "dir" || p.kind === "image") && !(platform === "android" && p.asset)
       ? { label: p.kind === "image" ? "Open in default app" : "Open", icon: p.kind === "dir" ? icons.dir : icons.file, run: () => openExternal(id) }
@@ -1657,7 +1716,7 @@ async function takeShared() {
       if (url && (!it.files.length || it.text.trim() !== url)) {
         const title = (it.subject || it.text.replace(url, "")).trim().replace(/[\s\-–|:]+$/, "");
         const at = spot();
-        await run(() => api.addPin(board, { kind: "link", url, title: title || undefined, x: at.x, y: at.y }));
+        await pinLink({ url, title: title || undefined, x: at.x, y: at.y });
       } else if (it.text.trim() && !it.files.length) {
         const at = spot();
         await run(() => api.addPin(board, { kind: "note", text: it.subject && !it.text.includes(it.subject) ? `${it.subject}\n${it.text}` : it.text, x: at.x, y: at.y }));
@@ -2738,7 +2797,7 @@ document.addEventListener("paste", async (e) => {
   e.preventDefault();
   // At the mouse, the new pin's corner sits right where it points (in the middle: centred on it).
   const [dx, dy] = mouseAt ? [-20, -10] : [-110, -60];
-  if (/^https?:\/\/\S+$/i.test(text)) run(() => api.addPin(S.board!.id, { kind: "link", url: text, x: at.x + dx, y: at.y + dy, parent }));
+  if (/^https?:\/\/\S+$/i.test(text)) pinLink({ url: text, x: at.x + dx, y: at.y + dy, parent });
   else if (/^(\/|~\/|[A-Za-z]:\\)\S/.test(text) && !text.includes("\n")) run(() => api.addPaths(S.board!.id, [text], at.x + dx, at.y + dy, parent));
   else run(() => api.addPin(S.board!.id, { kind: "note", text, x: at.x + dx, y: at.y + dy, parent }));
 });
@@ -2755,7 +2814,9 @@ onFileDrop(
     grouped(async () => {
       for (const [i, url] of urls.entries()) {
         const image = /\.(png|jpe?g|gif|webp|avif|svg|bmp)(\?|#|$)/i.test(url);
-        await run(() => api.addPin(S.board!.id, { kind: image ? "image" : "link", url, x: at.x - 130 + i * 30, y: at.y - 50 + i * 30, parent: f?.id }));
+        const spot = { url, x: at.x - 130 + i * 30, y: at.y - 50 + i * 30, parent: f?.id };
+        if (image) await run(() => api.addPin(S.board!.id, { kind: "image", ...spot }));
+        else await pinLink(spot);
       }
       if (files.length) await run(() => api.addPaths(S.board!.id, files, at.x - 120, at.y - 40, f?.id));
     });
@@ -2779,7 +2840,7 @@ plane.addEventListener("drop", (e) => {
   }
   const d = droppedLink(dt);
   if (d?.image) run(() => api.addPin(S.board!.id, { kind: "image", url: d.url, title: d.title, x: at.x - 130, y: at.y - 100, parent }));
-  else if (d) run(() => api.addPin(S.board!.id, { kind: "link", url: d.url, title: d.title, x: at.x - 130, y: at.y - 50, parent }));
+  else if (d) pinLink({ url: d.url, title: d.title, x: at.x - 130, y: at.y - 50, parent });
   else {
     const text = dt.getData("text/plain").trim();
     if (text) run(() => api.addPin(S.board!.id, { kind: "note", text, x: at.x - 110, y: at.y - 60, parent }));
@@ -3048,7 +3109,7 @@ const touchUi = () => matchMedia("(pointer: coarse)").matches;
 // the broken-image icon, and another try every 15 s until the picture is there.
 document.addEventListener("error", (e) => {
   const img = e.target;
-  if (!(img instanceof HTMLImageElement) || !img.parentElement?.classList.contains("polaroid")) return;
+  if (!(img instanceof HTMLImageElement) || !img.parentElement?.matches(".polaroid, .shot")) return;
   img.parentElement.classList.add("missing");
   if (img.dataset.retry) return;
   img.dataset.retry = "1";
@@ -3070,6 +3131,8 @@ document.addEventListener("load", (e) => {
   if (!(e.target instanceof HTMLImageElement)) return;
   const img = e.target;
   img.parentElement?.classList.remove("missing");
+  // Preview pictures fill their frame; tall ones (products, covers) are shown whole instead.
+  if (img.parentElement?.classList.contains("shot")) img.classList.toggle("whole", img.naturalWidth < img.naturalHeight * 1.3);
   // Animated GIFs get a pause button; ones the user paused show their still frame again.
   const btn = img.parentElement?.querySelector<HTMLButtonElement>("[data-gif]");
   const id = (img.closest(".pin") as HTMLElement | null)?.dataset.id;

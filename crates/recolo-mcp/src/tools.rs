@@ -320,7 +320,7 @@ pub fn call_as(store: &Store, name: &str, a: &Value, local_files: bool) -> Resul
                 Some(p) => p,
                 None => b.find(r).map_err(e)?,
             };
-            let Some(file) = p.asset.as_deref().filter(|_| p.kind == Kind::Image) else {
+            let Some(file) = p.asset.as_deref().filter(|_| matches!(p.kind, Kind::Image | Kind::Link)) else {
                 return Err(match (&p.kind, &p.url) {
                     (Kind::Image, Some(u)) => format!("'{}' shows a picture from the web, Recolo has no copy of it: {u}", p.label()),
                     _ => format!("'{}' is a {}, not a picture", p.label(), p.kind.name()),

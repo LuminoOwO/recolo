@@ -153,6 +153,21 @@ pub fn import_image(store: &Store, board: &str, name: &str, data: &str, x: Optio
     change(store, board, |b| Ok(Some(b.add_pin(NewPin { kind: Some(Kind::Image), asset: Some(asset), x, y, parent, by: Some(by.into()), ..Default::default() })?.id)))
 }
 
+/// A picture someone picked for a link (base64, or a data: URL).
+pub fn link_picture(store: &Store, board: &str, id: &str, name: &str, data: &str) -> Result<Change> {
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(data.split_once(',').map(|(_, d)| d).unwrap_or(data))
+        .map_err(|e| Error(format!("picture data: {e}")))?;
+    if crate::store::picture_ext(&bytes).is_none() {
+        return err(format!("{name} isn't a picture"));
+    }
+    if store.load(board)?.pin(id).map(|p| p.kind) != Some(Kind::Link) {
+        return err("only links have a preview picture");
+    }
+    let asset = store.import_asset(board, name, &bytes)?;
+    update_pin(store, board, id, PinPatch { asset: Some(asset), ..Default::default() })
+}
+
 /// A file's bytes copied into the board (an upload, a file shared from another app): a picture pin
 /// for pictures, else a file pin that carries the file (it syncs along like pictures do).
 #[allow(clippy::too_many_arguments)]
@@ -298,6 +313,7 @@ pub fn dispatch(store: &Store, caller: Caller, cmd: &str, a: &Value) -> Result<V
         "fold" => out(fold(store, board()?, s(a, "id")?, a.get("folded").and_then(Value::as_bool).unwrap_or(true))?),
         "make_folder" => out(make_folder(store, board()?, s(a, "name")?, &de::<Vec<String>>(a, "ids").unwrap_or_default(), f(a, "x"), f(a, "y"), by)?),
         "import_image" => out(import_image(store, board()?, s(a, "name")?, s(a, "data")?, f(a, "x"), f(a, "y"), opt_s(a, "parent"), by)?),
+        "link_picture" => out(link_picture(store, board()?, s(a, "id")?, s(a, "name")?, s(a, "data")?)?),
         "add_paths" if caller.local_files => out(add_paths(store, board()?, &de::<Vec<String>>(a, "paths")?, f(a, "x").unwrap_or(0.0), f(a, "y").unwrap_or(0.0), opt_s(a, "parent"), by)?),
         "add_paths" => err("files and folders can only be pinned in the desktop app"),
         "search" => Ok(serde_json::to_value(store.search(s(a, "query")?, None)?)?),
@@ -312,7 +328,7 @@ pub fn commands() -> Value {
     json!([
         "list_boards", "open_board", "create_board", "rename_board", "delete_board", "set_default_board", "add_pin", "update_pin",
         "move_pins", "set_parent", "remove_pins", "trash_restore", "trash_purge", "put_back", "restore", "connect", "disconnect", "fold", "make_folder",
-        "import_image", "add_paths", "search", "set_board_ai", "set_ai"
+        "import_image", "link_picture", "add_paths", "search", "set_board_ai", "set_ai"
     ])
 }
 

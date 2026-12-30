@@ -320,6 +320,16 @@ export async function mock(cmd: string, a: Record<string, any>): Promise<unknown
       for (const p of ps) p.parent = f.id;
       return save(b, f.id);
     }
+    case "link_preview": {
+      const b = board(a.board), p = b.pins.find((x) => x.id === a.id)!;
+      await new Promise((r) => setTimeout(r, Number(localStorage.getItem("mock.slow") ?? 50)));
+      if (/nopreview/.test(p.url ?? "")) throw "the page has no preview";
+      if (a.again || !p.title) p.title = `Page at ${new URL(p.url!).hostname}`;
+      if (a.again || !p.text) p.text = "What the page says about itself, long enough to need a second line on the card.";
+      p.asset = /tall/.test(p.url ?? "") ? "tall-product.png" : "link-preview.png";
+      return save(b, p.id);
+    }
+    case "link_picture": { const b = board(a.board), p = b.pins.find((x) => x.id === a.id)!; p.asset = a.name || "picture.png"; return save(b, p.id); }
     case "import_image": { const b = board(a.board); const p = addPin(b, { kind: "image", asset: a.name || "picture.png", x: a.x, y: a.y, parent: a.parent }); return save(b, p.id); }
     case "add_paths": {
       const b = board(a.board);

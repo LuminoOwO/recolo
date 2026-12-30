@@ -16,6 +16,7 @@ path = "src/main.rs"
 [dependencies]
 recolo-core = { path = "../recolo-core" }
 recolo-mcp = { path = "../recolo-mcp" }
+recolo-sync = { path = "../recolo-sync" }
 base64 = "0.22"
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 serde = { version = "1", features = ["derive"] }

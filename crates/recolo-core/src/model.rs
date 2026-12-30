@@ -340,7 +340,7 @@ pub struct NewPin {
 }
 
 /// Changes to a pin; `None` keeps the value. An empty string clears
-/// title, text, url, path or color.
+/// title, text, url, path, asset or color.
 #[derive(Deserialize, Serialize, Clone, Debug, Default)]
 #[serde(default)]
 pub struct PinPatch {
@@ -348,6 +348,8 @@ pub struct PinPatch {
     pub text: Option<String>,
     pub url: Option<String>,
     pub path: Option<String>,
+    /// A picture in the board's assets folder (links: their preview picture).
+    pub asset: Option<String>,
     pub color: Option<String>,
     pub x: Option<f64>,
     pub y: Option<f64>,
@@ -657,6 +659,9 @@ impl Board {
             Some(c) => Some(check_color(&Some(c.clone()))?),
             None => None,
         };
+        if patch.asset.as_deref().is_some_and(|a| a.starts_with('.') || a.contains(['/', '\\'])) {
+            return err("that isn't the name of a picture in this board");
+        }
         let (dx, dy, is_folder);
         {
             let p = self.pin_mut(id)?;
@@ -671,6 +676,9 @@ impl Board {
             }
             if let Some(u) = patch.path {
                 p.path = opt(u);
+            }
+            if let Some(a) = patch.asset {
+                p.asset = opt(a);
             }
             if let Some(c) = color {
                 p.color = c;

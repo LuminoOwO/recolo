@@ -95,6 +95,8 @@ export interface PinPatch {
   text?: string;
   url?: string;
   path?: string;
+  /** Links: their preview picture ("" takes it away). */
+  asset?: string;
   color?: string;
   x?: number;
   y?: number;

@@ -162,6 +162,20 @@ fn import_image(app: State<App>, board: String, name: String, data: String, x: O
     ops::import_image(&app.store, &board, &name, &data, x, y, parent, "app").map_err(e)
 }
 
+/// Loads a link's preview from its page (title, description, picture). `again`: replaces what's there.
+#[tauri::command]
+async fn link_preview(handle: tauri::AppHandle, board: String, id: String, again: bool) -> Res<Change> {
+    tauri::async_runtime::spawn_blocking(move || recolo_sync::preview::link_preview(&handle.state::<App>().store, &board, &id, again, false).map_err(e))
+        .await
+        .map_err(|x| x.to_string())?
+}
+
+/// A picture someone picked for a link.
+#[tauri::command]
+fn link_picture(app: State<App>, board: String, id: String, name: String, data: String) -> Res<Change> {
+    ops::link_picture(&app.store, &board, &id, &name, &data).map_err(e)
+}
+
 /// Files and folders dropped on the window (or typed in): pictures are copied in, the rest pinned by path.
 #[tauri::command]
 fn add_paths(app: State<App>, board: String, paths: Vec<String>, x: f64, y: f64, parent: Option<String>) -> Res<Change> {
@@ -898,6 +912,8 @@ pub fn run() {
             delete_board,
             set_default_board,
             add_pin,
+            link_preview,
+            link_picture,
             update_pin,
             move_pins,
             set_parent,

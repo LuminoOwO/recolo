@@ -839,7 +839,15 @@ impl Server {
             (Method::Post, ["cmd", cmd]) => {
                 let args = Self::body_json(req)?;
                 let caller = Caller { by: "web", local_files: false };
-                let out = ops::dispatch(&self.store, caller, cmd, &args).map_err(core)?;
+                let arg = |k: &str| args.get(k).and_then(Value::as_str).unwrap_or("");
+                let out = if *cmd == "link_preview" {
+                    let again = args.get("again").and_then(Value::as_bool).unwrap_or(false);
+                    // Only pages on the internet, never the network this server stands in.
+                    let c = recolo_sync::preview::link_preview(&self.store, arg("board"), arg("id"), again, true).map_err(core)?;
+                    serde_json::to_value(c).unwrap_or_default()
+                } else {
+                    ops::dispatch(&self.store, caller, cmd, &args).map_err(core)?
+                };
                 match *cmd {
                     "create_board" | "rename_board" | "set_default_board" => self.boards_changed(),
                     "delete_board" => {

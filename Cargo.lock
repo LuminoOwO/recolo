@@ -787,7 +787,7 @@ checksum = "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf"
 
 [[package]]
 name = "recolo-cli"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "clap",
  "libc",
@@ -797,7 +797,7 @@ dependencies = [
 
 [[package]]
 name = "recolo-core"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "base64 0.22.1",
  "dirs",
@@ -809,7 +809,7 @@ dependencies = [
 
 [[package]]
 name = "recolo-mcp"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "base64 0.22.1",
  "image",
@@ -821,12 +821,13 @@ dependencies = [
 
 [[package]]
 name = "recolo-server"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "base64 0.22.1",
  "clap",
  "recolo-core",
  "recolo-mcp",
+ "recolo-sync",
  "serde",
  "serde_json",
  "sha2",
@@ -837,7 +838,7 @@ dependencies = [
 
 [[package]]
 name = "recolo-sync"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "recolo-core",
  "recolo-server",
@@ -1152,6 +1153,7 @@ checksum = "3ac5cecf619ca81f66a96482db09687c9f7465af65f4300a8c30cca05bd5a59d"
 dependencies = [
  "base64 0.23.1",
  "cookie_store",
+ "flate2",
  "log",
  "percent-encoding",
  "rustls",

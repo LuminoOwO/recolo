@@ -142,6 +142,10 @@ export const api = {
     call<Change>("make_folder", { board, name, ids, x: x ?? null, y: y ?? null }),
   importImage: (board: string, name: string, data: string, x?: number, y?: number, parent?: string) =>
     call<Change>("import_image", { board, name, data, x: x ?? null, y: y ?? null, parent: parent ?? null }),
+  /** Loads title, description and picture of a link from its page (again: replaces what's there). */
+  linkPreview: (board: string, id: string, again: boolean) => call<Change>("link_preview", { board, id, again }),
+  /** A picture picked for a link (data: a data: URL). */
+  linkPicture: (board: string, id: string, name: string, data: string) => call<Change>("link_picture", { board, id, name, data }),
   addPaths: (board: string, paths: string[], x: number, y: number, parent?: string) =>
     call<Change>("add_paths", { board, paths, x, y, parent: parent ?? null }),
   openPin: (board: string, id: string) => call<void>("open_pin", { board, id }),

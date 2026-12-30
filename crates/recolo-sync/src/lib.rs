@@ -11,6 +11,8 @@
 //! how a board that's missing here is told apart: deleted here (→ delete on the server) or new
 //! on the server (→ fetch it).
 
+pub mod preview;
+
 use recolo_core::{write_atomic, Board, Store};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
