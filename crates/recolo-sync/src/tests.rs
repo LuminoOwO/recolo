@@ -229,13 +229,13 @@ fn big_files_travel_in_parts_and_go_on_where_they_stopped() {
 #[test]
 fn files_over_the_servers_limit_are_refused_before_sending() {
     let d = tempfile::tempdir().unwrap();
-    let mut server = web::Server::new(Store::open(d.path()).unwrap(), None);
-    server.max_file = 100_000;
+    let server = web::Server::new(Store::open(d.path()).unwrap(), None);
+    server.set_max_file_mb(1).unwrap();
     let token = server.tokens.add("test").unwrap();
     let remote = Remote::new(&format!("http://{}", web::spawn(Arc::new(server))), &token).unwrap();
     let mut pc = Device::new();
     let board = pc.store.create("Videos").unwrap();
-    recolo_core::ops::import_file(&pc.store, &board.id, "clip.mp4", &vec![1; 200_000], None, None, None, "app").unwrap();
+    recolo_core::ops::import_file(&pc.store, &board.id, "clip.mp4", &vec![1; 2_000_000], None, None, None, "app").unwrap();
     let r = sync_all(&pc.store, &remote, &mut pc.state).unwrap();
     assert!(r.problems[0].contains("too large"), "{:?}", r.problems);
 }

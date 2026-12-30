@@ -34,6 +34,22 @@ export interface SyncStatus {
   last: null | { sent: number; received: number; deleted_here: number; deleted_there: number; pictures_up: number; pictures_down: number; problems: string[]; waiting?: string[] };
 }
 
+/** The server as its admins see it (Settings → Server); other devices only get the first three. */
+export interface ServerInfo {
+  admin: boolean;
+  device: string;
+  version: string;
+  devices?: { name: string; created: number; last_used: number; admin: boolean; me: boolean }[];
+  ai?: { id: string; name: string; device: string; created: number; last_used: number }[];
+  downloads?: { title: string; tag: string; files: number; checked: number; error: string } | null;
+  boards?: number;
+  bytes?: number;
+  download_bytes?: number;
+  max_file_mb?: number;
+  /** Set by RECOLO_MAX_FILE_MB on the server: can't be changed here. */
+  max_file_fixed?: boolean;
+}
+
 export const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
 /** Android's own side of the app (packaging/android). */
@@ -104,6 +120,12 @@ async function serverCall(cmd: string, args: Record<string, unknown>): Promise<u
       return { current: "on the server", chosen: null, system: "", env: true };
     case "app_info":
       return { data_dir: "server", version: "", engine: "web" };
+    case "server_admin": {
+      const r = args.action
+        ? await serverFetch(`/api/admin/${args.action}`, { method: "POST", body: JSON.stringify(args.args) })
+        : await serverFetch("/api/admin");
+      return r.json();
+    }
     case "open_pin": {
       // Links open in a new tab; files and folders live on some computer, not here.
       const r = await serverFetch(`/api/boards/${encodeURIComponent(String(args.board))}`);
@@ -212,6 +234,10 @@ export const api = {
   syncConnect: (server: string, token: string) => call<SyncStatus>("sync_connect", { server, token }),
   syncDisconnect: () => call<SyncStatus>("sync_disconnect"),
   syncNow: () => call<void>("sync_now"),
+  /** Settings → Server: what there is to see. */
+  serverInfo: () => call<ServerInfo>("server_admin", { action: null, args: {} }),
+  /** …and changes there (add-device, remove-device, remove-ai, max-file, check-downloads). */
+  serverDo: <T = object>(action: string, args: Record<string, unknown> = {}) => call<T>("server_admin", { action, args }),
   /** Pins on all boards with all these words (title, text, address, path). */
   search: (query: string) => call<Found[]>("search", { query }),
   /** Native open dialog (desktop app): chosen files or folders, [] when cancelled. */

@@ -577,6 +577,18 @@ html[data-strings="hidden"] #strings, html[data-strings="hidden"] #strings-live.
 #settings .key-row .key button:hover, #settings .key-row .key button:focus-visible { opacity: 1; color: #b3261e; }
 :root[data-theme="dark"] #settings .key-row .key button:hover { color: #ff9a8f; }
 .keys-change { margin: 8px 0 0; font-size: 11px; opacity: 0.75; }
+#settings h4 { margin: 10px 0 2px; font-size: 12px; }
+#settings .adm-row { justify-content: space-between; flex-wrap: nowrap; padding: 4px 2px; border-bottom: 1px solid rgba(128, 140, 155, 0.25); margin: 0; }
+#settings .adm-what { min-width: 0; overflow-wrap: anywhere; }
+#settings .adm-what small { display: block; opacity: 0.75; }
+#settings .adm-what small.adm-tag { display: inline; margin-left: 4px; padding: 0 5px; border: 1px solid currentColor; border-radius: 3px; }
+#settings .adm-row button { flex: none; }
+#settings .adm-row button.sure { color: #b3261e; font-weight: bold; }
+:root[data-theme="dark"] #settings .adm-row button.sure { color: #ff9a8f; }
+#settings .adm-add { margin-top: 6px; }
+#settings .adm-add input, #settings .adm-fresh input { flex: 1 1 160px; min-width: 0; }
+#settings .adm-fresh { margin: 8px 0; padding: 6px 8px; border: 1px solid #4a90d9; border-radius: 3px; background: rgba(74, 144, 217, 0.14); }
+#settings .adm-fresh p { margin: 0 0 6px; }
 #settings .set-none { opacity: 0.7; text-align: center; margin: 24px 0; }
 #settings .dlg-buttons { flex: none; }
 #settings .set-ff { margin: 4px 0 8px 22px; font-size: 11px; }

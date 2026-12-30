@@ -164,6 +164,22 @@ impl Remote {
         Ok(v["device"].as_str().unwrap_or("this device").to_string())
     }
 
+    /// Looking after the server (Settings → Server): what there is to see, or (`action`) a change.
+    pub fn admin(&self, action: Option<&str>, args: &Value) -> Result<Value> {
+        let (code, body) = match action {
+            None => self.get("/api/admin")?,
+            Some(a) if a.bytes().all(|b| b.is_ascii_lowercase() || b == b'-') => {
+                self.send("POST", &format!("/api/admin/{a}"), args.to_string().as_bytes(), "application/json")?
+            }
+            Some(_) => return Err("unknown action".into()),
+        };
+        match code {
+            200 => Self::json("the server's settings", &body),
+            404 if action.is_none() => Err("Your server is older than this app and can't be set up from here yet. Update it first.".into()),
+            _ => Err(serde_json::from_slice::<Value>(&body).ok().and_then(|v| v["error"].as_str().map(String::from)).unwrap_or_else(|| Self::fail("the server's settings", code, &body))),
+        }
+    }
+
     fn boards(&self) -> Result<ServerList> {
         let (code, body) = self.get("/api/boards")?;
         if code != 200 {

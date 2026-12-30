@@ -46,6 +46,12 @@ fn sync_connect(app: State<'_, App>, server: String, token: String) -> Res<sync:
     app.sync.connect(&server, &token)
 }
 
+/// Settings → Server: what there is to see, or (`action`) a change (network: off the main thread).
+#[tauri::command(async)]
+fn server_admin(app: State<'_, App>, action: Option<String>, args: serde_json::Value) -> Res<serde_json::Value> {
+    app.sync.admin(action.as_deref(), &args)
+}
+
 #[tauri::command]
 fn sync_disconnect(app: State<App>) -> Res<sync::Status> {
     app.sync.disconnect()
@@ -1069,6 +1075,7 @@ pub fn run() {
             sync_status,
             sync_connect,
             sync_disconnect,
+            server_admin,
             sync_now,
             pick_paths,
             import_local,

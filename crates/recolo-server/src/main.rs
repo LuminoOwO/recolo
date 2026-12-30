@@ -5,6 +5,7 @@
 //!     recolo-server token add "phone"    make a device token (shown once)
 //!     recolo-server token list
 //!     recolo-server token rm "phone"
+//!     recolo-server token admin "laptop" may look after the server from its settings
 //!     recolo-server ai list              AI apps connected over OAuth (claude.ai connector)
 //!     recolo-server ai rm <id|all>
 
@@ -55,7 +56,19 @@ enum AiCmd {
 #[derive(Subcommand)]
 enum TokenCmd {
     /// Make a token for a device (it's shown once; keep it somewhere safe)
-    Add { name: String },
+    Add {
+        name: String,
+        /// Let this device look after the server from its settings
+        #[arg(long)]
+        admin: bool,
+    },
+    /// Let a device look after the server from its settings (devices, AI apps, limits)
+    Admin {
+        name: String,
+        /// Make it an ordinary device again
+        #[arg(long)]
+        off: bool,
+    },
     /// List the devices that have a token
     List,
     /// Take a device's token away
@@ -86,8 +99,11 @@ fn main() -> ExitCode {
             }
             web::serve(Arc::new(server), &listen)
         }
-        Cmd::Token { cmd: TokenCmd::Add { name } } => server.tokens.add(&name).map(|t| {
+        Cmd::Token { cmd: TokenCmd::Add { name, admin } } => server.tokens.add(&name).and_then(|t| if admin { server.tokens.set_admin(&name, true).map(|_| t) } else { Ok(t) }).map(|t| {
             println!("Token for {name} (shown only now):\n\n  {t}\n\nEnter it in Recolo's sync settings or on the web page's login.");
+        }),
+        Cmd::Token { cmd: TokenCmd::Admin { name, off } } => server.tokens.set_admin(&name, !off).map(|_| {
+            println!("{name} {}", if off { "is an ordinary device again." } else { "can look after this server now: Settings → Server." });
         }),
         Cmd::Token { cmd: TokenCmd::List } => {
             let list = server.tokens.list();
@@ -96,7 +112,7 @@ fn main() -> ExitCode {
             }
             for t in list {
                 let used = if t.last_used == 0 { "never used".to_string() } else { format!("last used {}", ago(t.last_used)) };
-                println!("{:<24} made {}, {used}", t.name, ago(t.created));
+                println!("{:<24} made {}, {used}{}", t.name, ago(t.created), if t.admin { ", admin" } else { "" });
             }
             Ok(())
         }
@@ -218,6 +234,62 @@ mod tests {
         assert_eq!(http(&addr, "GET", "/api/boards", Some(&token), b"").0, 401);
         let new = recolo_server::auth::Tokens::open(d.path()).add("test laptop").unwrap();
         assert_eq!(http(&addr, "GET", "/api/boards", Some(&new), b"").0, 200, "a new one works right away too");
+    }
+
+    #[test]
+    fn only_admins_look_after_the_server() {
+        let (d, addr, phone) = start();
+        let get = |t: &str| json_of(&http(&addr, "GET", "/api/admin", Some(t), b"").2);
+        let act = |t: &str, a: &str, v: Value| {
+            let (code, _, b) = http(&addr, "POST", &format!("/api/admin/{a}"), Some(t), v.to_string().as_bytes());
+            (code, json_of(&b))
+        };
+        // Nobody is an admin by itself, not even the first device; such a device learns nothing.
+        assert_eq!(get(&phone), json!({"admin": false, "device": "test laptop", "version": env!("CARGO_PKG_VERSION")}));
+        for a in ["add-device", "remove-device", "remove-ai", "max-file", "check-downloads", "nonsense"] {
+            assert_eq!(act(&phone, a, json!({"name": "x", "id": "all", "mb": 1})).0, 403, "{a}");
+        }
+        assert_eq!(http(&addr, "GET", "/api/admin", None, b"").0, 401);
+        // Made one on the server (another process): works at once.
+        let cli = || recolo_server::auth::Tokens::open(d.path());
+        let boss = cli().add("Desktop").unwrap();
+        cli().set_admin("desktop", true).unwrap();
+        let info = get(&boss);
+        assert_eq!((info["admin"].as_bool(), info["devices"].as_array().unwrap().len(), info["max_file_mb"].as_u64()), (Some(true), 2, Some(4096)));
+        assert!(!info.to_string().contains("hash"), "no hashes: {info}");
+        // Add a device: its token works, and it isn't an admin whatever was asked for.
+        let (code, v) = act(&boss, "add-device", json!({"name": " Tablet ", "admin": true}));
+        assert_eq!((code, v["name"].as_str()), (200, Some("Tablet")));
+        let tablet = v["token"].as_str().unwrap().to_string();
+        assert_eq!(http(&addr, "GET", "/api/boards", Some(&tablet), b"").0, 200);
+        assert_eq!(act(&tablet, "add-device", json!({"name": "more"})).0, 403);
+        assert_eq!(act(&boss, "add-device", json!({"name": "tablet"})).0, 400, "names are unique");
+        assert_eq!(act(&boss, "add-device", json!({"name": " "})).0, 400);
+        assert_eq!(act(&boss, "add-device", json!({"name": "a\nb"})).0, 400);
+        // Remove it: locked out right away, and it stays removed. Admins only go on the server.
+        assert_eq!(act(&boss, "remove-device", json!({"name": "Tablet"})).0, 200);
+        assert_eq!(http(&addr, "GET", "/api/boards", Some(&tablet), b"").0, 401);
+        assert_eq!(act(&boss, "remove-device", json!({"name": "Desktop"})).0, 403);
+        assert_eq!(cli().list().len(), 2);
+        // A token removed on the server doesn't come back with the next change from the settings.
+        cli().remove("test laptop").unwrap();
+        assert_eq!(act(&boss, "add-device", json!({"name": "TV"})).0, 200);
+        assert_eq!(http(&addr, "GET", "/api/boards", Some(&phone), b"").0, 401);
+        // The file limit: used at once, kept for the next start.
+        assert_eq!(act(&boss, "max-file", json!({"mb": 1})).0, 200);
+        assert_eq!(act(&boss, "max-file", json!({"mb": "lots"})).0, 400);
+        let store = recolo_core::Store::open(d.path()).unwrap();
+        let b = store.create("Files").unwrap();
+        let two = vec![7u8; 2 << 20];
+        assert_eq!(http_with(&addr, "POST", &format!("/api/boards/{}/upload", b.id), Some(&boss), "x-name: big.bin\r\n", &two).0, 413);
+        assert_eq!(web::Server::new(store, None).max_file_mb(), 1);
+        assert_eq!(act(&boss, "max-file", json!({"mb": 0})).0, 200);
+        assert_eq!(http_with(&addr, "POST", &format!("/api/boards/{}/upload", b.id), Some(&boss), "x-name: big.bin\r\n", &two).0, 200);
+        assert_eq!(act(&boss, "remove-ai", json!({"id": "nope"})).0, 400);
+        assert_eq!(act(&boss, "check-downloads", json!({})).0, 400, "no downloads on this server");
+        // An ordinary device again.
+        cli().set_admin("Desktop", false).unwrap();
+        assert_eq!(act(&boss, "add-device", json!({"name": "late"})).0, 403);
     }
 
     /// (status, head, body) with extra header lines.

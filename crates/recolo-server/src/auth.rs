@@ -16,6 +16,9 @@ pub struct Token {
     pub created: u64,
     #[serde(default)]
     pub last_used: u64,
+    /// May look after the server from its settings (see admin.rs). Set on the server only.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub admin: bool,
 }
 
 pub struct Tokens {
@@ -89,17 +92,19 @@ impl Tokens {
         if name.is_empty() {
             return Err("give the token a name, e.g. the device it's for".into());
         }
+        self.reload_if_changed();
         let mut list = self.list.lock().unwrap();
         if list.iter().any(|t| t.name.eq_ignore_ascii_case(name)) {
             return Err(format!("there is already a token called '{name}' (remove it first)"));
         }
         let token = new_token().map_err(|e| format!("no random numbers: {e}"))?;
-        list.push(Token { name: name.into(), hash: hash(&token), created: recolo_core::now_ms(), last_used: 0 });
+        list.push(Token { name: name.into(), hash: hash(&token), created: recolo_core::now_ms(), last_used: 0, admin: false });
         self.save(&list)?;
         Ok(token)
     }
 
     pub fn remove(&self, name: &str) -> Result<(), String> {
+        self.reload_if_changed();
         let mut list = self.list.lock().unwrap();
         let before = list.len();
         list.retain(|t| !t.name.eq_ignore_ascii_case(name.trim()));
@@ -109,7 +114,22 @@ impl Tokens {
         self.save(&list)
     }
 
+    /// Makes a device an admin, or an ordinary device again (only the command line calls this).
+    pub fn set_admin(&self, name: &str, on: bool) -> Result<(), String> {
+        self.reload_if_changed();
+        let mut list = self.list.lock().unwrap();
+        let t = list.iter_mut().find(|t| t.name.eq_ignore_ascii_case(name.trim())).ok_or(format!("no token called '{}'", name.trim()))?;
+        t.admin = on;
+        self.save(&list)
+    }
+
+    pub fn is_admin(&self, name: &str) -> bool {
+        self.reload_if_changed();
+        self.list.lock().unwrap().iter().any(|t| t.admin && t.name.eq_ignore_ascii_case(name.trim()))
+    }
+
     pub fn list(&self) -> Vec<Token> {
+        self.reload_if_changed();
         self.list.lock().unwrap().clone()
     }
 
@@ -127,9 +147,8 @@ impl Tokens {
         // Saving on every request would be wasteful; once an hour is enough for "last used".
         if now.saturating_sub(t.last_used) > 3_600_000 {
             t.last_used = now;
-            let copy = list.clone();
-            drop(list);
-            let _ = self.save(&copy);
+            // Still holding the list: saved later, it could bring back a token removed meanwhile.
+            let _ = self.save(&list);
         }
         Some(name)
     }

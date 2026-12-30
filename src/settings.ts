@@ -2,7 +2,7 @@
 // videos the app can't play with ffmpeg (plus the cache of those conversions).
 
 import { cutsOff } from "./youtube";
-import { android, api, onServer, onSyncStatus, serverDevice, serverLogout, type CacheInfo, type Settings, type SyncStatus } from "./api";
+import { android, api, onServer, onSyncStatus, serverDevice, serverLogout, type CacheInfo, type Settings, type ServerInfo, type SyncStatus } from "./api";
 import { esc, h, toast } from "./ui";
 import { GRID_SIZES, loadGrid, saveGrid } from "./grid";
 import { COMMANDS, addKey, anyChanged, commandFor, isChanged, isReserved, keysOf, pressed, removeKey, resetKeys, showKey } from "./keys";
@@ -119,6 +119,113 @@ function syncSection(box: HTMLElement, first: SyncStatus): () => void {
     if (had) (box.querySelector<HTMLElement>(`#${had}`) ?? box.querySelector<HTMLElement>("button, input"))?.focus();
   });
 }
+
+/** "Server": for admins, looking after the server (its devices, AI apps and limits); see admin.rs. */
+async function adminSection(box: HTMLElement) {
+  let info: ServerInfo;
+  const when = (t: number) => (t ? ago(t) : "never");
+  const load = async () => {
+    try {
+      info = await api.serverInfo();
+      render();
+    } catch (e) {
+      box.innerHTML = `<p class="set-hint">${esc(String(e))}</p>`;
+    }
+  };
+  const say = (text: string, bad = false) => {
+    const m = box.querySelector<HTMLElement>("#s-adm-msg")!;
+    m.textContent = text;
+    m.classList.toggle("set-err", bad);
+  };
+  // `fresh`: a token just made, shown until the section is drawn again.
+  const render = (fresh?: { name: string; token: string }) => {
+    if (!info.admin) {
+      box.innerHTML = `<p class="set-hint">Devices, tokens and limits can be managed here once this device is an admin. Only the
+        server itself can make it one:</p><p class="set-cur"><code>recolo-server token admin "${esc(info.device)}"</code></p>
+        <p class="set-hint">In a container: put <code>podman exec</code> and the container's name in front.
+          The server runs Recolo ${esc(info.version)}.</p>`;
+      return;
+    }
+    const gb = info.max_file_mb! >= 1024 && info.max_file_mb! % 1024 === 0, d = info.downloads;
+    box.innerHTML = `
+      <p class="set-cur">Recolo ${esc(info.version)}, ${info.boards} board${info.boards === 1 ? "" : "s"}, ${size(info.bytes!)}${info.download_bytes ? ` (and ${size(info.download_bytes)} of apps to download)` : ""}</p>
+      <h4>Devices</h4>
+      ${info.devices!.map((t) => `<div class="field-row adm-row" data-name="${esc(t.name)}"><span class="adm-what"><b>${esc(t.name)}</b>${t.me ? " (this device)" : ""}${t.admin ? ` <small class="adm-tag">admin</small>` : ""}<small>last used: ${when(t.last_used)}</small></span>${t.admin ? "" : `<button data-rm="remove-device">Remove</button>`}</div>`).join("")}
+      ${fresh
+        ? `<div class="adm-fresh" role="status"><p>Token for <b>${esc(fresh.name)}</b>. It's shown only now: enter it on that device.</p>
+            <div class="field-row"><input id="s-adm-token" readonly value="${esc(fresh.token)}" aria-label="Token"/><button id="s-adm-copy">Copy</button></div></div>`
+        : ""}
+      <div class="field-row adm-add"><input id="s-adm-name" maxlength="60" placeholder="Name of a new device" aria-label="Name of a new device" autocomplete="off" spellcheck="false"/><button id="s-adm-add">Make a token</button></div>
+      <h4>AI apps</h4>
+      ${info.ai!.map((g) => `<div class="field-row adm-row" data-id="${esc(g.id)}"><span class="adm-what"><b>${esc(g.name)}</b><small>approved on ${esc(g.device)}, last used: ${when(g.last_used)}</small></span><button data-rm="remove-ai">Disconnect</button></div>`).join("") || `<p class="set-hint">None connected.</p>`}
+      <h4>Files</h4>
+      <div class="field-row"><label for="s-adm-max">Largest file</label><input type="number" id="s-adm-max" min="0" step="any" value="${gb ? info.max_file_mb! / 1024 : info.max_file_mb}" ${info.max_file_fixed ? "disabled" : ""}/>
+        <select id="s-adm-unit" aria-label="Unit" ${info.max_file_fixed ? "disabled" : ""}><option ${gb ? "" : "selected"}>MB</option><option ${gb ? "selected" : ""}>GB</option></select><span>${info.max_file_fixed ? "(set by RECOLO_MAX_FILE_MB on the server)" : "(0: no limit)"}</span></div>
+      ${d ? `<div class="set-cache"><span>Apps to download: ${d.title ? `${esc(d.title)}, ` : ""}${d.files} files, checked ${when(d.checked)}${d.error ? `. ${esc(d.error)}` : ""}</span><button id="s-adm-dl">Check now</button></div>` : ""}
+      <div class="set-cache"><span id="s-adm-msg" role="status"></span></div>`;
+    box.closest("#settings")?.querySelector("#s-find")?.dispatchEvent(new Event("input")); // keeps a search filtered
+    const act = async (action: string, args: Record<string, unknown>, done: string) => {
+      try {
+        const r = await api.serverDo<{ name: string; token: string }>(action, args);
+        info = await api.serverInfo();
+        render(action === "add-device" ? r : undefined);
+        say(done);
+        return true;
+      } catch (e) {
+        say(String(e), true);
+        return false;
+      }
+    };
+    // Removing asks on the button itself: the first press arms it for a few seconds.
+    box.querySelectorAll<HTMLButtonElement>("[data-rm]").forEach((b) => {
+      const word = b.textContent!;
+      b.addEventListener("click", () => {
+        const row = b.closest<HTMLElement>(".adm-row")!;
+        if (!b.classList.contains("sure")) {
+          b.classList.add("sure");
+          b.textContent = "Sure?";
+          setTimeout(() => (b.classList.remove("sure"), (b.textContent = word)), 4000);
+          return;
+        }
+        const name = row.querySelector("b")!.textContent!;
+        act(b.dataset.rm!, { name: row.dataset.name, id: row.dataset.id }, b.dataset.rm === "remove-ai" ? `${name} is disconnected.` : `${name} can't reach the server any more. Boards already on it stay there.`)
+          .then((ok) => ok && box.querySelector<HTMLElement>("#s-adm-name")?.focus());
+      });
+    });
+    const name = box.querySelector<HTMLInputElement>("#s-adm-name")!;
+    const add = async () => {
+      if (await act("add-device", { name: name.value }, "")) box.querySelector<HTMLInputElement>("#s-adm-token")!.select();
+    };
+    box.querySelector("#s-adm-add")!.addEventListener("click", add);
+    name.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter") return;
+      e.preventDefault();
+      e.stopPropagation();
+      add();
+    });
+    box.querySelector("#s-adm-copy")?.addEventListener("click", async () => {
+      const t = box.querySelector<HTMLInputElement>("#s-adm-token")!;
+      t.select();
+      await navigator.clipboard.writeText(t.value).catch(() => document.execCommand("copy"));
+      say("Copied.");
+    });
+    const max = box.querySelector<HTMLInputElement>("#s-adm-max")!, unit = box.querySelector<HTMLSelectElement>("#s-adm-unit")!;
+    const setMax = () => {
+      const mb = Math.round(Number(max.value) * (unit.value === "GB" ? 1024 : 1));
+      if (max.value.trim() === "" || !(mb >= 0)) return say("How large may a file be?", true);
+      act("max-file", { mb }, mb ? `Files up to ${size(mb * 2 ** 20)} are taken now.` : "Files of any size are taken now.");
+    };
+    max.addEventListener("change", setMax);
+    unit.addEventListener("change", setMax);
+    box.querySelector("#s-adm-dl")?.addEventListener("click", () => act("check-downloads", {}, "Looking for new app versions. New ones appear once they're downloaded."));
+  };
+  box.innerHTML = `<p class="set-hint">Asking the server…</p>`;
+  await load();
+}
+const adminFieldset = (tab: string) => `<fieldset data-tab="${tab}" data-find="admin devices tokens remove phone lost ai apps file size limit version storage">
+        <legend>Look after the server</legend>
+        <div id="s-admin"></div>
+      </fieldset>`;
 
 /** "Board": pin snapping, the grid and string fading (this device; takes effect right away). */
 function gridFieldset(): string {
@@ -322,6 +429,7 @@ function serverSettings() {
           Get the apps for your computers and phone: <a href="/downloads/" target="_blank" rel="noopener">${esc(location.origin)}/downloads/</a></p>
         <div class="set-cache"><span></span><button id="s-logout">Log out</button></div>
       </fieldset>
+      ${adminFieldset("Server")}
       <fieldset data-tab="Server" data-find="ai mcp connector">
         <legend>Connect claude.ai</legend>
         <p class="set-hint">Open <a href="https://claude.ai/customize/connectors" target="_blank" rel="noopener">claude.ai/customize/connectors</a> → + Add → Add custom connector, with this address (sign-in: OAuth, automatic registration). Then approve it
@@ -337,6 +445,7 @@ function serverSettings() {
   };
   win.querySelectorAll("[data-x]").forEach((b) => b.addEventListener("click", close));
   bindGrid(win);
+  adminSection(win.querySelector<HTMLElement>("#s-admin")!);
   addTabs(win);
   const unbind = bindKeys(win);
   win.querySelector("#s-logout")!.addEventListener("click", async () => {
@@ -377,6 +486,7 @@ export async function openSettings(onSaved: (s: Settings) => void, tab?: string)
         <legend>Sync with your server</legend>
         <div id="s-sync"></div>
       </fieldset>
+      ${syncSt.state === "off" ? "" : adminFieldset("Server")}
       <fieldset data-tab="Storage" data-find="location path directory save">
         <legend>Board folder</legend>
         <p class="set-hint">Where your boards are saved: one <code>board.json</code> per board plus its pictures. The app,
@@ -421,6 +531,7 @@ export async function openSettings(onSaved: (s: Settings) => void, tab?: string)
     </div>`;
   const $ = <T extends HTMLElement>(id: string) => win.querySelector<T>(`#${id}`)!;
   const unwatch = syncSection($("s-sync"), syncSt);
+  if (syncSt.state !== "off") adminSection($("s-admin"));
   bindGrid(win);
   if (android) {
     // Phones play what phones record, there's no ffmpeg to run, and apps keep their files in one place.

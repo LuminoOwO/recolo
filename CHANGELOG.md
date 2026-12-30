@@ -4,6 +4,21 @@ Versions: a release with bug fixes only raises the last number (0.2.0 → 0.2.1)
 bigger changes raise the middle one (0.2.x → 0.3.0). Each version's section here becomes the
 text of its GitHub release.
 
+## [0.20.0] - 2026-12-30
+
+### Added
+- **Look after your server from Settings → Server:** see its devices and when they were last used, make a token for a
+  new device, remove a lost one, disconnect AI apps, change the largest file size, see the space used and look for new
+  app versions. In the apps and on the web page.
+- Only admins can, and nobody is one by itself. Once, on the server: `recolo-server token admin "laptop"` (in a
+  container with `podman exec <name>` in front). Admins can only be removed on the server, too.
+
+Needs the server on this version as well.
+
+### Fixed
+- Server: a token removed at the very moment it was used could come back.
+- Servers and download links no longer go back to an older version when its build finishes late.
+
 ## [0.19.0] - 2026-12-30
 
 ### Added

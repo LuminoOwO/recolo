@@ -238,6 +238,11 @@ impl Sync {
         Ok(self.status())
     }
 
+    /// Settings → Server, on the server this device syncs with.
+    pub fn admin(&self, action: Option<&str>, args: &serde_json::Value) -> Result<serde_json::Value, String> {
+        self.remote().ok_or("connect to your server first")?.admin(action, args)
+    }
+
     pub fn now(&self) {
         let _ = self.0.kick.send(());
     }

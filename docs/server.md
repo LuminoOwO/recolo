@@ -90,6 +90,14 @@ podman exec recolo recolo-server ai list              # AI apps connected over O
 podman exec recolo recolo-server ai rm all            # disconnect them
 ```
 
+**From the app instead:** make one device an admin, and it can do all of this in **⚙ Settings → Server**: make and
+remove tokens, disconnect AI apps, change the file limit, look for new app versions. Only the server itself can make
+a device an admin, and admins can only be removed there, so a lost phone can't lock you out:
+
+```sh
+podman exec recolo recolo-server token admin "main PC"         # --off: an ordinary device again
+```
+
 A token is shown only once; only its hash is stored. Open `http://<server>:8787/`, paste a token,
 and you're in. The browser remembers the login (a cookie) until you log out (⚙ Settings).
 
@@ -108,7 +116,7 @@ server's address (e.g. `recolo.example.com`; `https://` is added) and that devic
   only open there.
 - Large files (videos) travel in parts of 32 MB, so they also get through proxies that cap a request
   (Cloudflare: 100 MB) and go on after an interruption. A file may have up to 4 GB;
-  `RECOLO_MAX_FILE_MB` changes that (`0`: no limit), e.g. `Environment=RECOLO_MAX_FILE_MB=8192`.
+  Settings → Server (as an admin, see step 3) or `RECOLO_MAX_FILE_MB` changes that (`0`: no limit), e.g. `Environment=RECOLO_MAX_FILE_MB=8192`.
 - Deleting a board deletes it everywhere (each device moves it to its own trash folder, so it can
   be recovered by hand).
 - A dot on the ⚙ button shows the state: green synced, blue syncing, grey offline, amber a problem

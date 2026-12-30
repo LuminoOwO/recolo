@@ -48,6 +48,7 @@ pub struct Downloads {
     tag: String,
     agent: ureq::Agent,
     pub state: Mutex<Mirror>,
+    busy: Mutex<()>,
 }
 
 /// A file name that's safe to serve (what GitHub allows for assets, no paths).
@@ -79,7 +80,7 @@ impl Downloads {
             .user_agent(concat!("recolo-server/", env!("CARGO_PKG_VERSION")))
             .build()
             .into();
-        Downloads { dir, api: api.trim_end_matches('/').into(), repo: repo.into(), tag: tag.into(), agent, state: Mutex::new(state) }
+        Downloads { dir, api: api.trim_end_matches('/').into(), repo: repo.into(), tag: tag.into(), agent, state: Mutex::new(state), busy: Mutex::new(()) }
     }
 
     /// Checks for new builds now and then every 30 minutes, in the background.
@@ -104,6 +105,8 @@ impl Downloads {
     /// One check: mirror what's new in the release, drop what's gone. Returns how many files
     /// were fetched.
     pub fn check(&self) -> Result<usize, String> {
+        // One at a time: the regular check and one asked for from the settings.
+        let Ok(_busy) = self.busy.try_lock() else { return Ok(0) };
         let result = self.check_inner();
         let mut m = self.state.lock().unwrap();
         m.checked = recolo_core::now_ms();

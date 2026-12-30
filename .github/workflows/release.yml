@@ -218,7 +218,16 @@ jobs:
           awk -v v="$V" '$0 ~ "^## \\[" v "\\]" {on=1; next} on && /^## \[/ {exit} on' src/CHANGELOG.md > notes.md
           [ -s notes.md ] || { echo "::error::No section for $V in CHANGELOG.md"; exit 1; }
           cat notes.md
+      # Builds of two versions can overtake each other: only the highest version is "Latest".
+      - name: The newest version so far?
+        id: newest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          top=$( (echo "$GITHUB_REF_NAME"; gh release list -R "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases -L 50 --json tagName -q '.[].tagName') | grep '^v[0-9]' | sort -V | tail -n 1)
+          echo "latest=$([ "$top" = "$GITHUB_REF_NAME" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
       - uses: softprops/action-gh-release@v2
         with:
+          make_latest: ${{ steps.newest.outputs.latest }}
           files: dist/*
           body_path: notes.md

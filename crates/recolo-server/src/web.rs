@@ -14,6 +14,7 @@ use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 use tiny_http::{Header, Method, Request, Response, StatusCode};
@@ -35,8 +36,8 @@ pub struct Server {
     pub oauth: OAuth,
     /// The apps to download (a mirror of a GitHub release), if switched on.
     pub downloads: Option<Arc<crate::downloads::Downloads>>,
-    /// Largest file a board may carry, in bytes.
-    pub max_file: u64,
+    /// Largest file a board may carry, in MB (0: no limit).
+    max_file_mb: AtomicU64,
     hub: Hub,
     /// Boards deleted on some device: id -> when (ms), so other devices drop them too.
     deleted: Mutex<BTreeMap<String, u64>>,
@@ -276,9 +277,32 @@ impl Server {
         let deleted_file = store.root().join(".server").join("deleted-boards.json");
         let deleted = fs::read(&deleted_file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
         let oauth = OAuth::open(store.root());
-        let mb = recolo_core::env("MAX_FILE_MB").and_then(|v| v.trim().parse().ok()).unwrap_or(MAX_FILE_MB);
-        let max_file = if mb == 0 { u64::MAX } else { mb.saturating_mul(1 << 20) };
-        Server { store, tokens, web, oauth, downloads: None, max_file, hub: Hub::default(), deleted: Mutex::new(deleted), deleted_file }
+        // The environment decides, else what was set in the settings.
+        let set = || serde_json::from_slice::<Value>(&fs::read(store.root().join(".server").join("settings.json")).ok()?).ok()?["max_file_mb"].as_u64();
+        let mb = recolo_core::env("MAX_FILE_MB").and_then(|v| v.trim().parse().ok()).or_else(set).unwrap_or(MAX_FILE_MB);
+        Server { store, tokens, web, oauth, downloads: None, max_file_mb: AtomicU64::new(mb), hub: Hub::default(), deleted: Mutex::new(deleted), deleted_file }
+    }
+
+    pub fn max_file_mb(&self) -> u64 {
+        self.max_file_mb.load(Ordering::Relaxed)
+    }
+
+    /// The largest file taken, in bytes.
+    fn max_file(&self) -> u64 {
+        match self.max_file_mb() {
+            0 => u64::MAX,
+            mb => mb.saturating_mul(1 << 20),
+        }
+    }
+
+    pub fn set_max_file_mb(&self, mb: u64) -> Result<(), String> {
+        if recolo_core::env("MAX_FILE_MB").is_some() {
+            return Err("RECOLO_MAX_FILE_MB on the server decides this".into());
+        }
+        let bytes = serde_json::to_vec_pretty(&json!({"max_file_mb": mb})).map_err(|e| e.to_string())?;
+        recolo_core::write_atomic(&self.store.root().join(".server").join("settings.json"), &bytes).map_err(|e| e.to_string())?;
+        self.max_file_mb.store(mb, Ordering::Relaxed);
+        Ok(())
     }
 
     fn header<'a>(req: &'a Request, name: &str) -> Option<&'a str> {
@@ -308,8 +332,8 @@ impl Server {
     fn receive(&self, req: &mut Request, part: &Path) -> Result<bool, Reply> {
         let num = |k: &str| Self::header(req, k).and_then(|v| v.trim().parse::<u64>().ok());
         let (offset, total) = (num("x-offset"), num("x-total"));
-        let too_large = || error(413, &format!("too large: this server takes files up to {} MB (RECOLO_MAX_FILE_MB)", self.max_file >> 20));
-        if total.is_some_and(|t| t > self.max_file) {
+        let too_large = || error(413, &format!("too large: this server takes files up to {} MB (Settings → Server, or RECOLO_MAX_FILE_MB)", self.max_file_mb()));
+        if total.is_some_and(|t| t > self.max_file()) {
             return Err(too_large());
         }
         if offset.is_some() != total.is_some() {
@@ -328,7 +352,7 @@ impl Server {
         }
         let max = match total {
             Some(t) => MAX_PART.min(t.saturating_sub(start)),
-            None => self.max_file,
+            None => self.max_file(),
         };
         let mut f = fs::OpenOptions::new().create(true).write(true).append(start != 0).truncate(start == 0).open(part).map_err(io)?;
         let got = std::io::copy(&mut req.as_reader().take(max.saturating_add(1)), &mut f);
@@ -716,6 +740,13 @@ impl Server {
             error(if msg.starts_with("no board") { 404 } else { 400 }, &msg)
         };
         match (method, parts) {
+            // Looking after the server (admin.rs checks that the device may).
+            (Method::Get, ["admin"]) => Ok(json_reply(200, &self.admin_info(device)).with_header(header("Cache-Control", "no-store"))),
+            (Method::Post, ["admin", action]) => {
+                let args = Self::body_json(req)?;
+                let v = self.admin_do(device, action, &args).map_err(|(code, e)| error(code, &e))?;
+                Ok(json_reply(200, &v).with_header(header("Cache-Control", "no-store")))
+            }
             (Method::Get, ["boards"]) => {
                 let boards = self.store.list().map_err(core)?;
                 Ok(json_reply(200, &json!({"boards": boards, "deleted": *self.deleted.lock().unwrap()})))
@@ -787,7 +818,7 @@ impl Server {
                 }
                 Store::check_id(id).map_err(core)?;
                 let have = fs::metadata(self.part_file(id, device, file)).map(|m| m.len()).unwrap_or(0);
-                Ok(json_reply(200, &json!({"have": have, "max": self.max_file})).with_header(header("Cache-Control", "no-store")))
+                Ok(json_reply(200, &json!({"have": have, "max": self.max_file()})).with_header(header("Cache-Control", "no-store")))
             }
             (Method::Put, ["boards", id, "assets", file]) => {
                 if !safe_asset(file) {
@@ -858,7 +889,7 @@ impl Server {
                 if !self.receive(req, &part)? {
                     return Ok(json_reply(202, &json!({})));
                 }
-                let done = self.store.import(&part, self.max_file);
+                let done = self.store.import(&part, self.max_file());
                 let _ = fs::remove_file(&part);
                 let b = done.map_err(core)?;
                 self.boards_changed();
