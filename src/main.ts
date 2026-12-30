@@ -10,6 +10,7 @@ import { openSettings, syncLine, watchSync } from "./settings";
 import type { Arrow, Board, BoardSummary, Change, Edge, Found, Kind, NewPin, Peek, Pin, Remind, Shared } from "./types";
 import { boardRef, BOARD_URL, COLORS, FOLDED_H, FOLDED_W, FOLDER_H } from "./types";
 import { icons } from "./icons";
+import { boardsOpen, startBoards, toggleBoards, updateBoards } from "./boards";
 import { applyCork } from "./cork";
 import { openPlayer, openViewer, openTube } from "./viewer";
 import { youtube } from "./youtube";
@@ -513,19 +514,19 @@ function boardCard(id: string): string {
   return `<div class="card link board"><div class="strip"><span class="ico">${icons.boards}</span><span>${what}</span></div><div class="mini">${k ? miniature(k) : ""}</div><div class="ttl">${esc(name ?? (k === null ? "Board not found" : "…"))}</div></div>`;
 }
 
-function miniature(k: Peek): string {
+function miniature(k: Peek, most = 24): string {
   if (!k.items.length) return `<span class="none">empty</span>`;
   const x0 = Math.min(...k.items.map((i) => i.x)), y0 = Math.min(...k.items.map((i) => i.y));
   const w = Math.max(...k.items.map((i) => i.x + i.w)) - x0, hh = Math.max(...k.items.map((i) => i.y + i.h)) - y0;
   const pad = Math.max(w, hh) * 0.05 + 12;
   // Few pins aren't blown up to fill the card.
-  const vw = Math.max(w + 2 * pad, 700), vh = Math.max(hh + 2 * pad, 440), dot = Math.max(vw, vh * 1.6) / 90;
+  const vw = Math.max(w + 2 * pad, 700), vh = Math.max(hh + 2 * pad, 440), dot = Math.min(26, Math.max(vw, vh * 1.6) / 90);
   let pics = 0;
   const box = (i: Peek["items"][number]) => {
     const at = `x="${i.x}" y="${i.y}" width="${i.w}" height="${i.h}"`;
     if (i.kind === "folder" && !i.folded) return `<rect ${at} class="m-open" vector-effect="non-scaling-stroke"/>`;
-    const card = `<rect ${at} ${i.kind === "folder" ? 'fill="#f5cd62"' : i.kind === "note" ? `fill="${NOTE_FILL[i.color ?? "red"] ?? NOTE_FILL.red}"` : 'class="m-card"'}/>`;
-    return card + (i.asset && pics++ < 24 ? `<image ${at} href="${esc(assetUrlNow(k.id, i.asset))}" preserveAspectRatio="xMidYMid slice"/>` : "");
+    const card = `<rect ${at} ${i.kind === "folder" ? 'fill="#f5cd62"' : i.kind === "image" ? 'fill="#8fa9c4"' : i.kind === "note" ? `fill="${NOTE_FILL[i.color ?? "red"] ?? NOTE_FILL.red}"` : 'class="m-card"'}/>`;
+    return card + (i.asset && pics++ < most ? `<image ${at} href="${esc(assetUrlNow(k.id, i.asset))}" preserveAspectRatio="xMidYMid slice"/>` : "");
   };
   const mid = (n: number) => ({ x: k.items[n].x + k.items[n].w / 2, y: k.items[n].y });
   const line = ([a, b]: [number, number]) => `<path d="M${mid(a).x},${mid(a).y} L${mid(b).x},${mid(b).y}" class="m-line" vector-effect="non-scaling-stroke"/>`;
@@ -1268,7 +1269,7 @@ async function refreshBoards() {
   try {
     S.boards = await api.listBoards();
     updateBack();
-    if (boardsOpen) renderBoards();
+    updateBoards();
   } catch {}
 }
 
@@ -1916,7 +1917,7 @@ function aiItems(id: string) {
     label: `${cur === rule ? "✓ " : ""}${label}`,
     icon,
     run: () => run(() => api.setAi(S.board!.id, ids, rule)).then(() => {
-      if (!shared && rule !== "open") toast("Saved. This board isn't shared with AI at all right now (Boards panel → AI).");
+      if (!shared && rule !== "open") toast("Saved. This board isn't shared with AI at all right now (Boards → Share with AI).");
     }),
   });
   return [
@@ -3444,7 +3445,7 @@ document.addEventListener("keydown", (e) => {
     closeDialog();
     if (S.connect) stopConnect();
     else if (sticking) stopStick();
-    else if (boardsOpen) toggleBoards(false);
+    else if (boardsOpen()) toggleBoards(false);
     else if (trayOpen) toggleTray(false);
     else select([]);
     return;
@@ -3672,108 +3673,68 @@ function droppedLink(dt: DataTransfer): { url: string; title?: string; image: bo
   return { url, title, image };
 }
 
-// ---------- boards panel ----------
-let boardsOpen = false;
-const boardsWin = h("div", { id: "boards", class: "window glass active pb-panel", hidden: "" });
-document.body.append(boardsWin);
-
-function toggleBoards(on = !boardsOpen) {
-  boardsOpen = on;
-  boardsWin.hidden = !on;
-  $("b-boards").setAttribute("aria-expanded", String(on));
-  if (on) {
-    toggleTray(false);
-    refreshBoards().then(renderBoards);
-    renderBoards();
-  }
-}
-
-/** The boards with their sub-boards below them. */
-function boardTree(): { b: BoardSummary; level: number }[] {
-  const out: { b: BoardSummary; level: number }[] = [], done = new Set<string>();
-  const add = (b: BoardSummary, level: number) => {
-    if (done.has(b.id)) return;
-    done.add(b.id);
-    out.push({ b, level });
-    for (const c of S.boards) if (c.sub_of === b.id) add(c, level + 1);
-  };
-  for (const b of S.boards) if (!b.sub_of) add(b, 0);
-  for (const b of S.boards) add(b, 0); // two boards inside each other (made on two devices)
-  return out;
-}
-
-function renderBoards() {
-  const cur = S.board?.id;
-  boardsWin.innerHTML = `
-    <div class="title-bar"><div class="title-bar-text">Boards</div>
-      <div class="title-bar-controls"><button aria-label="Close" data-x></button></div></div>
-    <div class="window-body">
-      <ul class="board-list" role="listbox" aria-label="Boards">
-        ${boardTree().map(({ b, level }) => `<li role="option" aria-selected="${b.id === cur}" data-id="${esc(b.id)}"${level ? ` class="is-sub" style="margin-left:${Math.min(level, 6) * 16}px"` : ""}>
-          <span class="bl-icon">${icons.boards}</span>
-          <span class="bl-name">${esc(b.name)}${b.default ? ` <small>(default)</small>` : ""}</span>
-          <span class="bl-ai" title="Share with AI assistants (MCP)"><input type="checkbox" id="bl-ai-${esc(b.id)}" data-ai="${esc(b.id)}" ${b.ai_share ? "checked" : ""}/><label for="bl-ai-${esc(b.id)}">AI</label></span>
-          <span class="bl-count">${b.pins}${b.inbox ? ` <b title="waiting from Claude">+${b.inbox}</b>` : ""}</span></li>`).join("")}
-      </ul>
-      <form class="bl-new"><input name="n" placeholder="New board name" aria-label="New board name"/><button>Make board</button></form>
-      <div class="bl-actions"><button data-a="rename">Rename</button><button data-a="default">Make default</button><button data-a="delete">Delete…</button><button data-a="export" data-key="export" data-title="Save this board with its pictures as one file%">Export…</button><button data-a="import" data-key="import" data-title="Make a new board from an exported file%">Import…</button></div>
-    </div>`;
-  keyTitles();
-  boardsWin.querySelector("[data-x]")!.addEventListener("click", () => toggleBoards(false));
-  boardsWin.querySelectorAll<HTMLElement>("li[data-id]").forEach((li) =>
-    li.addEventListener("click", (e) => {
-      if ((e.target as Element).closest(".bl-ai")) return; // the AI checkbox, not "open this board"
-      openBoard(li.dataset.id);
-      toggleBoards(false);
-    }),
-  );
-  boardsWin.querySelectorAll<HTMLInputElement>("[data-ai]").forEach((c) =>
-    c.addEventListener("change", () => setShare(c.dataset.ai!, c.checked)),
-  );
-  boardsWin.querySelector("form")!.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const name = ((e.target as HTMLFormElement).n as HTMLInputElement).value.trim();
-    if (!name) return;
+// ---------- boards list (boards.ts) ----------
+startBoards({
+  boards: () => S.boards,
+  current: () => S.board?.id,
+  refresh: refreshBoards,
+  open: (id) => {
+    openBoard(id);
+    toggleBoards(false);
+  },
+  create: async () => {
+    const v = await dialog("New board", [{ name: "name", label: "Name" }], "Make board");
+    if (!v?.name.trim()) return;
     try {
-      const b = await api.createBoard(name);
-      setBoard(b);
+      setBoard(await api.createBoard(v.name.trim()));
       refreshBoards();
       toggleBoards(false);
     } catch (err) {
       toast(String(err), "error");
     }
-  });
-  boardsWin.querySelectorAll<HTMLButtonElement>("[data-a]").forEach((btn) =>
-    btn.addEventListener("click", async () => {
-      const b = S.board;
-      if (btn.dataset.a === "import") return chooseBoardFile();
-      if (!b) return;
-      if (btn.dataset.a === "export") exportBoard();
-      if (btn.dataset.a === "rename") renameBoard();
-      if (btn.dataset.a === "default") {
-        await api.setDefaultBoard(b.id).catch((e) => toast(String(e), "error"));
-        refreshBoards();
+  },
+  rename: (id) => renameBoard(id),
+  remove: async (id) => {
+    const b = S.boards.find((x) => x.id === id);
+    if (!b || !(await confirmBox("Delete board", `Move "${b.name}" to the trash folder? Its pins go with it.${S.boards.some((x) => x.sub_of === id) ? " Its sub-boards stay, as boards of their own." : ""}`, "Delete"))) return;
+    try {
+      await api.deleteBoard(id);
+      if (id === S.board?.id) {
+        S.board = null;
+        await openBoard();
       }
-      if (btn.dataset.a === "delete") {
-        if (!(await confirmBox("Delete board", `Move "${b.name}" to the trash folder? Its pins go with it.${S.boards.some((x) => x.sub_of === b.id) ? " Its sub-boards stay, as boards of their own." : ""}`, "Delete"))) return;
-        try {
-          await api.deleteBoard(b.id);
-          S.board = null;
-          await openBoard();
-          refreshBoards();
-        } catch (err) {
-          toast(String(err), "error");
-        }
-      }
-    }),
-  );
-}
+      refreshBoards();
+    } catch (err) {
+      toast(String(err), "error");
+    }
+  },
+  makeDefault: async (id) => {
+    await api.setDefaultBoard(id).catch((e) => toast(String(e), "error"));
+    refreshBoards();
+  },
+  share: setShare,
+  exportBoard: (id) => exportBoard(id),
+  importBoard: () => chooseBoardFile(),
+  searchPins: (q) => {
+    showSearch();
+    const input = searchWin!.querySelector<HTMLInputElement>("#search-q")!;
+    input.value = q;
+    input.dispatchEvent(new Event("input"));
+  },
+  miniature: (k) => miniature(k, 8), // (many boards at once: fewer pictures each)
+  changed: ago,
+  keyTitles: () => keyTitles(),
+  shown: (on) => {
+    $("b-boards").setAttribute("aria-expanded", String(on));
+    if (on) toggleTray(false);
+  },
+});
 
 /** Boards as single files (.recolo): saving one, and making a new board from one. */
 const isBoardFile = (name: string) => /\.recolo$/i.test(name);
 
-async function exportBoard() {
-  const b = S.board;
+async function exportBoard(id = S.board?.id) {
+  const b = id === S.board?.id ? S.board : await api.openBoard(id!).catch(() => null);
   if (!b) return;
   if (b.pins.some((p) => p.asset)) toast(`Saving "${b.name}"…`);
   try {
@@ -3967,6 +3928,7 @@ const touchUi = () => matchMedia("(pointer: coarse)").matches;
   const sizes = () => {
     document.documentElement.style.setProperty("--br-w", `${br.offsetWidth}px`);
     document.documentElement.style.setProperty("--tr-h", `${tr.offsetHeight}px`);
+    document.documentElement.style.setProperty("--tl-h", `${document.querySelector<HTMLElement>(".hud-tl")!.offsetHeight}px`);
   };
   phone.addEventListener("change", place);
   new ResizeObserver(sizes).observe(tr);
@@ -4077,7 +4039,7 @@ $("b-undo").addEventListener("click", undo);
 $("b-redo").addEventListener("click", redo);
 document.addEventListener("pointerdown", (e) => {
   const t = e.target as Element;
-  if (boardsOpen && !t.closest("#boards, #b-boards, .pb-dialog, .shade")) toggleBoards(false);
+  if (boardsOpen() && !t.closest("#boards, #b-boards, .pb-dialog, .shade, .pb-menu")) toggleBoards(false);
 });
 
 // ---------- logging in to recolo-server (the web page) ----------
@@ -4147,6 +4109,7 @@ const fonts = Promise.all([300, 400, 600, 700].map((w) => document.fonts.load(`$
       if (id === S.board?.id && !S.busy && !drag) reload();
       else if (peeks.has(id)) loadPeeks([id]);
       refreshBoards();
+      updateBoards(id);
       if (id !== S.board?.id) reloadReminders(1000);
     },
     () => (refreshBoards(), reloadReminders(1000)),

@@ -4,6 +4,20 @@ Versions: a release with bug fixes only raises the last number (0.2.0 → 0.2.1)
 bigger changes raise the middle one (0.2.x → 0.3.0). Each version's section here becomes the
 text of its GitHub release.
 
+## [0.24.0] - 2026-12-30
+
+### Added
+- **A new boards list** (Boards button, `B`), as an Explorer window: a tree with the sub-boards, every board in miniature,
+  and a bar to make, open, rename, export, import and delete. Click a board to choose it, double-click (or tap Open) to
+  open it; right-click or hold for its menu. Boards can be renamed, shared, exported and deleted without opening them.
+- **Or as a start menu:** Settings → Board → Boards list. Shows the boards used last, one click opens a board, and it's
+  ready to type a name.
+- Both search the boards by name, and go on to search the pins.
+
+### Fixed
+- Links and files showed up as black boxes in the miniature on board pins.
+- Phones: the search and the "From Claude" window no longer cover the top bar.
+
 ## [0.23.1] - 2026-12-30
 
 ### Fixed

@@ -39,7 +39,7 @@ they never mess up your layout.
 - **Reminders:** `R` (or "Remind me…" in a pin's menu) sets one, once or repeating; + → Alarm… makes an alarm clock. Android notifies you even when Recolo is closed; on a computer it has to be running.
 - **Voice notes:** `V` (or + → Voice note…), speak, then say where it goes. Android and browsers with a speech service turn it into text, the computer apps keep the recording. On Android also by holding the app's icon. It understands "remind me tomorrow at 8 to…", "add milk to shopping" and more, and works with voice assistants: [docs/voice.md](docs/voice.md).
 - **3D:** `3` (or + → 3D view) shows the board as a framed corkboard you can turn; Settings → Board has a 3D look for the ordinary board.
-- **Boards:** the Boards button switches, makes, renames and deletes boards.
+- **Boards:** the Boards button (`B`) shows them all in miniature, to open, make, rename, export and delete; as an Explorer window or a start menu (Settings → Board).
 
 ## The `recolo` command
 
@@ -76,7 +76,7 @@ other AI apps, what the AI can see, things to try, troubleshooting).
 list and read boards, search pins, pin, unpin, move, connect, make folders and fold them.
 
 **Nothing is shared by default.** An AI assistant only sees boards you share with it:
-tick **AI** next to the board in the Boards panel
+choose the board in the Boards window and tick **Share with AI**
 (`recolo board share <board> on|off` in a terminal). On a shared board, a pin's or folder's
 right-click menu sets what AI may do with it (a folder's choice covers everything inside):
 

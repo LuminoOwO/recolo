@@ -234,8 +234,10 @@ const adminFieldset = (tab: string) => `<fieldset data-tab="${tab}" data-find="a
 function gridFieldset(): string {
   const g = loadGrid();
   const names: Record<number, string> = { 20: "Small (20)", 40: "Medium (40)", 80: "Large (80)" };
-  return `<fieldset data-tab="Board" data-find="guides raster lines snapping align link preview thumbnail video player embed 3d depth shadows theme">
+  return `<fieldset data-tab="Board" data-find="guides raster lines snapping align link preview thumbnail video player embed 3d depth shadows theme boards list explorer start menu">
         <legend>Board</legend>
+        <div class="field-row"><label for="s-boards">Boards list</label>
+          <select id="s-boards"><option value="explorer" ${g.boards === "explorer" ? "selected" : ""}>Explorer window</option><option value="start" ${g.boards === "start" ? "selected" : ""}>Start menu</option></select></div>
         <div class="field-row"><input type="checkbox" id="s-hold" ${g.hold ? "checked" : ""}/><label for="s-hold">Hold the mouse on the cork, then drag, to select (touch screens always can)</label></div>
         <div class="field-row"><input type="checkbox" id="s-deep" ${g.deep ? "checked" : ""}/><label for="s-deep">3D look: pushpins, paper and strings stand out from the cork${matchMedia("(pointer: coarse)").matches ? "" : " (the 3D view: press 3)"}</label></div>
         <div class="field-row"><input type="checkbox" id="s-fade" ${g.fade ? "checked" : ""}/><label for="s-fade">Fade strings where they cross text</label></div>
@@ -257,8 +259,9 @@ function bindGrid(win: HTMLElement) {
     previews: win.querySelector<HTMLInputElement>("#s-previews")!.checked,
     tube: win.querySelector<HTMLInputElement>("#s-tube")!.checked,
     deep: win.querySelector<HTMLInputElement>("#s-deep")!.checked,
+    boards: win.querySelector<HTMLSelectElement>("#s-boards")!.value as "explorer" | "start",
   });
-  win.querySelectorAll("#s-hold, #s-deep, #s-fade, #s-previews, #s-tube, #s-pin-snap, #s-grid, #s-grid-size").forEach((el) => el.addEventListener("change", () => saveGrid(read())));
+  win.querySelectorAll("#s-boards, #s-hold, #s-deep, #s-fade, #s-previews, #s-tube, #s-pin-snap, #s-grid, #s-grid-size").forEach((el) => el.addEventListener("change", () => saveGrid(read())));
 }
 
 /** "Voice": what spoken notes may do (this device; takes effect right away). */
@@ -485,7 +488,7 @@ function serverSettings() {
       <fieldset data-tab="Server" data-find="ai mcp connector">
         <legend>Connect claude.ai</legend>
         <p class="set-hint">Open <a href="https://claude.ai/customize/connectors" target="_blank" rel="noopener">claude.ai/customize/connectors</a> → + Add → Add custom connector, with this address (sign-in: OAuth, automatic registration). Then approve it
-          with a device token. Claude sees only the boards you share with AI (Boards panel → AI).</p>
+          with a device token. Claude sees only the boards you share with AI (Boards → Share with AI).</p>
         <p class="set-cur"><code id="s-mcp-url">${esc(location.origin)}/mcp</code></p>
       </fieldset>
       <section class="dlg-buttons"><button class="default" data-x>Close</button></section>
