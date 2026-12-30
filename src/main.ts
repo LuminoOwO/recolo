@@ -14,6 +14,7 @@ import { applyCork } from "./cork";
 import { openPlayer, openViewer, openTube } from "./viewer";
 import { youtube } from "./youtube";
 import { askPlace, keepWaiting, listen, waiting, type Answer, type Guess, type Spoken } from "./voice";
+import { openScene, type Card } from "./scene";
 import { loadVoice, plain, tellAndroid, understand } from "./commands";
 import { askReminder, reload as reloadReminders, startReminders } from "./reminders";
 import { badge, due, next, rhythm, switched, when } from "./remind";
@@ -171,8 +172,10 @@ function bakeSoon(z: number) {
 }
 
 let grid = loadGrid();
+document.documentElement.classList.toggle("deep", grid.deep);
 addEventListener("pb-grid", () => {
   grid = loadGrid();
+  document.documentElement.classList.toggle("deep", grid.deep);
   $("b-grid").setAttribute("aria-pressed", String(grid.on));
   gridLines();
   applyView();
@@ -2051,8 +2054,29 @@ function switchAlarm(id: string, on: boolean) {
 /** The + in the toolbar: what doesn't have a button of its own. */
 $("b-more").addEventListener("click", () => {
   const r = $("b-more").getBoundingClientRect();
-  menu(r.left, innerWidth <= 560 ? r.top - 124 : r.bottom + 4, [{ label: "Voice note…", icon: icons.mic, hint: keyHint("voice"), run: () => voiceNote() }, { label: "Alarm…", icon: icons.alarm, hint: keyHint("remind"), run: () => addAlarm() }, { label: "Board…", icon: icons.boards, hint: keyHint("subboard"), run: () => pinBoard() }]);
+  menu(r.left, innerWidth <= 560 ? r.top - 162 : r.bottom + 4, [{ label: "Voice note…", icon: icons.mic, hint: keyHint("voice"), run: () => voiceNote() }, { label: "Alarm…", icon: icons.alarm, hint: keyHint("remind"), run: () => addAlarm() }, { label: "Board…", icon: icons.boards, hint: keyHint("subboard"), run: () => pinBoard() }, { label: "3D view", icon: icons.cube, hint: keyHint("scene"), run: () => show3d() }]);
 });
+
+/** The board as a framed corkboard to walk around (scene.ts); a click on a pin there goes to it here. */
+function show3d() {
+  closeMenu();
+  if (!S.board || document.querySelector(".pb-dialog, #viewer")) return;
+  const cards = S.board.pins.filter((p) => !p.inbox && !p.on && !hidden(p)).map((p): Card | null => {
+    const el = pinsEl.querySelector<HTMLElement>(`:scope > .pin[data-id="${CSS.escape(p.id)}"]`);
+    let depth = 0;
+    for (let f = p.parent ? byId(p.parent) : undefined; f && depth < 8; f = f.parent ? byId(f.parent) : undefined) depth++;
+    return el && { id: p.id, el, ...sized(rect(p)), depth, kind: p.kind };
+  }).filter((c): c is Card => !!c);
+  // In the order they lie on the board, so equal heights cover each other the same way.
+  const order = new Map([...pinsEl.children].map((el, i) => [el, (Number((el as HTMLElement).style.zIndex) || 0) * 1e5 + i]));
+  cards.sort((a, b) => order.get(a.el)! - order.get(b.el)!);
+  openScene({
+    name: S.board.name, cards, strings: svg, tags: document.getElementById("tags") as unknown as SVGSVGElement,
+    isKey: (e) => commandOf(e) === "scene",
+    open: (id) => goToPin(S.board!.id, id),
+  });
+}
+const sized = (r: { x: number; y: number; w?: number; h?: number }) => ({ x: r.x, y: r.y, w: r.w ?? 220, h: r.h ?? 120 });
 $("b-back").addEventListener("click", goBack);
 
 /** Ctrl+PgDn / PgUp: the next / previous board in the list. */
@@ -3513,6 +3537,7 @@ const ACTIONS: Record<string, () => unknown> = {
   export: () => exportBoard(),
   import: () => chooseBoardFile(),
   tray: () => ($("b-tray").hidden ? false : toggleTray()),
+  scene: () => show3d(),
   theme: () => $("b-theme").click(),
   settings: () => showSettings(),
   keys: () => showKeys(),

@@ -774,3 +774,55 @@ button:focus-visible { outline: none; box-shadow: inset 0 0 0 1px #34deffdd, var
   #remind .rem-when .field:last-child { grid-column: 1 / -1; }
   #remind .rem-when input, #remind select { height: 34px; }
 }
+
+/* ---------- the board in 3D (scene.ts) ---------- */
+#scene { position: fixed; inset: 0; z-index: 950; overflow: hidden; perspective: 1500px; outline: none; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; background: #cfd6da; }
+#scene:active { cursor: grabbing; }
+:root[data-theme="dark"] #scene { background: #1a1e23; }
+#scene .s3-board { position: absolute; left: 50%; top: 50%; width: 0; height: 0; font: 9pt var(--family); --font: 9pt var(--family); --w7-font: var(--font); }
+/* (No preserve-3d: see scene.ts.) */
+#scene .s3-board > * { position: absolute; margin: 0; transform-origin: 0 0; transition: none; }
+#scene .s3-board > div:not(.pin) { pointer-events: none; }
+#scene .s3-wall { background: radial-gradient(ellipse at 42% 40%, #f3f1ea, #d9dcdc 30%, #a9b2b8 75%); }
+:root[data-theme="dark"] #scene .s3-wall { background: radial-gradient(ellipse at 42% 40%, #48515b, #2b3138 30%, #15181c 75%); }
+#scene .s3-behind { background: rgba(0, 0, 0, 0.42); filter: blur(22px); }
+#scene .s3-cork { background: var(--cork) var(--cork-tex, none); background-size: 512px 512px; box-shadow: inset 10px 12px 26px rgba(30, 15, 0, 0.55), inset -4px -4px 14px rgba(30, 15, 0, 0.3); }
+#scene .s3-side, #scene .s3-front { --wood: repeating-linear-gradient(2deg, rgba(60, 25, 5, 0.16) 0 2px, transparent 2px 7px, rgba(255, 220, 170, 0.1) 7px 8px, transparent 8px 13px); }
+#scene .s3-front.up { --wood: repeating-linear-gradient(92deg, rgba(60, 25, 5, 0.16) 0 2px, transparent 2px 7px, rgba(255, 220, 170, 0.1) 7px 8px, transparent 8px 13px); }
+#scene .s3-side { backface-visibility: hidden; }
+#scene .s3-front { background: var(--wood), linear-gradient(#a8703c, #8a5628); box-shadow: inset 0 0 0 1px rgba(50, 22, 5, 0.5), inset 1px 2px 2px rgba(255, 225, 180, 0.45); }
+#scene .s3-side.lit { background: var(--wood), #9a6434; }
+#scene .s3-side.dim { background: var(--wood), #5f3816; }
+:root[data-theme="dark"] #scene .s3-front { background: var(--wood), linear-gradient(#5a3d25, #452d19); }
+:root[data-theme="dark"] #scene .s3-side.lit { background: var(--wood), #4d331d; }
+:root[data-theme="dark"] #scene .s3-side.dim { background: var(--wood), #2b1b0e; }
+#scene .pin { cursor: pointer; z-index: auto !important; }
+#scene .pin * { pointer-events: none; }
+#scene .pin > .paper, #scene .pin > .card, #scene .pin > .polaroid, #scene .pin > .folder-card, #scene .pin > .frame { pointer-events: auto; }
+#scene:not(.flat) .pin { --paper-shadow: 0 0 1px rgba(0, 0, 0, 0.4); }
+#scene .s3-shadow { background: rgba(35, 16, 0, 0.3); box-shadow: 0 0 9px 4px rgba(35, 16, 0, 0.3); }
+#scene .window.glass::after { backdrop-filter: none; -webkit-backdrop-filter: none; }
+#scene .s3-board > .pushpin { z-index: auto; width: 20px; height: 20px; box-shadow: none; pointer-events: none; }
+#scene .s3-needle { margin-top: -1.2px; background: linear-gradient(#f2f5f7, #7d8890); transform-origin: 0 50%; }
+#scene .s3-strings { overflow: visible; pointer-events: none; }
+#scene .s3-strings path { fill: none; stroke-linecap: round; }
+#scene .s3-strings .string { stroke: var(--string); stroke-width: 2.6; }
+#scene .s3-strings .head { fill: var(--string); stroke: var(--string); stroke-width: 2; stroke-linejoin: round; }
+#scene .s3-strings.s3-shade path { stroke: rgba(25, 10, 0, 0.3); stroke-width: 4; }
+#scene .s3-tags rect { fill: rgba(255, 255, 255, 0.92); stroke: rgba(0, 0, 0, 0.45); }
+#scene .s3-tags text { font: 11px var(--family); text-anchor: middle; fill: #1e395b; }
+:root[data-theme="dark"] #scene .s3-tags rect { fill: rgba(30, 40, 52, 0.95); stroke: rgba(150, 190, 230, 0.5); }
+:root[data-theme="dark"] #scene .s3-tags text { fill: #dbe8f5; }
+#scene .s3-hud button { flex: none; width: auto; min-width: 0; padding-left: 12px; padding-right: 12px; }
+#scene .s3-hud { width: max-content; position: absolute; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); display: flex; align-items: center; gap: 8px; padding: 5px 6px 5px 12px; max-width: calc(100vw - 20px); box-sizing: border-box; cursor: default; color: var(--hud-text); text-shadow: var(--hud-glow); font-size: 12px; }
+
+/* ---------- 3D look (Settings → Board): things stand out from the cork on the ordinary board ---------- */
+html.deep { --paper-shadow: 0 1px 1px rgba(0, 0, 0, 0.3), 3px 7px 8px rgba(40, 20, 0, 0.3), 12px 24px 26px rgba(40, 20, 0, 0.3); }
+html.deep[data-theme="dark"] { --paper-shadow: 0 1px 1px rgba(0, 0, 0, 0.6), 3px 7px 8px rgba(0, 0, 0, 0.5), 12px 24px 26px rgba(0, 0, 0, 0.5); }
+html.deep .paper { border-radius: 1px 1px 3px 26px / 1px 1px 3px 9px; }
+html.deep .paper::before { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; background: linear-gradient(rgba(0, 0, 0, 0.1), rgba(255, 255, 255, 0.28) 22%, transparent 55%, rgba(0, 0, 0, 0.09) 92%, rgba(255, 255, 255, 0.25)); }
+html.deep .pin .card, html.deep .pin .folder-card { border-bottom-width: 3px; border-right-width: 2px; }
+html.deep #pins .pushpin { box-shadow: inset -2px -3px 5px rgba(0, 0, 0, 0.35), 0 0 1px rgba(0, 0, 0, 0.5); }
+html.deep #pins .pushpin::before { content: ""; position: absolute; z-index: -1; left: 11px; top: 13px; width: 30px; height: 9px; border-radius: 50%; background: radial-gradient(ellipse at 40% 50%, rgba(0, 0, 0, 0.55), transparent 70%); transform: rotate(52deg); transform-origin: 0 50%; }
+html.deep #strings .shadow, html.deep #strings-live .shadow { transform: translate(7px, 13px); stroke-width: 3.4; stroke: rgba(0, 0, 0, 0.2); }
+html.deep .pin .frame { border-right-width: 3px; border-bottom-width: 4px; }

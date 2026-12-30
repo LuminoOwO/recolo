@@ -48,6 +48,7 @@ export const COMMANDS: Command[] = [
   { id: "export", what: "Export the board as a file", keys: ["Ctrl+E"] },
   { id: "import", what: "Import a board from a file", keys: ["Ctrl+O"] },
   { id: "tray", what: "From Claude tray (when pins wait there)", keys: ["I"] },
+  { id: "scene", what: "Look at the board in 3D", keys: ["3"] },
   { id: "theme", what: "Light / dark", keys: ["D"] },
   { id: "settings", what: "Settings", keys: ["Ctrl+,"] },
   { id: "keys", what: "The list of shortcuts (type to search it)", keys: ["F1", "?"] },

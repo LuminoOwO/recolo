@@ -234,9 +234,10 @@ const adminFieldset = (tab: string) => `<fieldset data-tab="${tab}" data-find="a
 function gridFieldset(): string {
   const g = loadGrid();
   const names: Record<number, string> = { 20: "Small (20)", 40: "Medium (40)", 80: "Large (80)" };
-  return `<fieldset data-tab="Board" data-find="guides raster lines snapping align link preview thumbnail video player embed">
+  return `<fieldset data-tab="Board" data-find="guides raster lines snapping align link preview thumbnail video player embed 3d depth shadows theme">
         <legend>Board</legend>
         <div class="field-row"><input type="checkbox" id="s-hold" ${g.hold ? "checked" : ""}/><label for="s-hold">Hold the mouse on the cork, then drag, to select (touch screens always can)</label></div>
+        <div class="field-row"><input type="checkbox" id="s-deep" ${g.deep ? "checked" : ""}/><label for="s-deep">3D look: pushpins, paper and strings stand out from the cork${matchMedia("(pointer: coarse)").matches ? "" : " (the 3D view: press 3)"}</label></div>
         <div class="field-row"><input type="checkbox" id="s-fade" ${g.fade ? "checked" : ""}/><label for="s-fade">Fade strings where they cross text</label></div>
         <div class="field-row"><input type="checkbox" id="s-previews" ${g.previews ? "checked" : ""}/><label for="s-previews">New links load their title and picture from the page</label></div>
         <div class="field-row"><input type="checkbox" id="s-tube" ${g.tube ? "checked" : ""}/><label for="s-tube">Play YouTube videos in Recolo instead of the browser${cutsOff ? " (in the Linux app YouTube often stops them after a minute)" : ""}</label></div>
@@ -255,8 +256,9 @@ function bindGrid(win: HTMLElement) {
     hold: win.querySelector<HTMLInputElement>("#s-hold")!.checked,
     previews: win.querySelector<HTMLInputElement>("#s-previews")!.checked,
     tube: win.querySelector<HTMLInputElement>("#s-tube")!.checked,
+    deep: win.querySelector<HTMLInputElement>("#s-deep")!.checked,
   });
-  win.querySelectorAll("#s-hold, #s-fade, #s-previews, #s-tube, #s-pin-snap, #s-grid, #s-grid-size").forEach((el) => el.addEventListener("change", () => saveGrid(read())));
+  win.querySelectorAll("#s-hold, #s-deep, #s-fade, #s-previews, #s-tube, #s-pin-snap, #s-grid, #s-grid-size").forEach((el) => el.addEventListener("change", () => saveGrid(read())));
 }
 
 /** "Voice": what spoken notes may do (this device; takes effect right away). */

@@ -4,6 +4,14 @@ Versions: a release with bug fixes only raises the last number (0.2.0 → 0.2.1)
 bigger changes raise the middle one (0.2.x → 0.3.0). Each version's section here becomes the
 text of its GitHub release.
 
+## [0.23.0] - 2026-12-30
+
+### Added
+- **3D view:** press `3` (or + → 3D view) and the board hangs on a wall as a framed corkboard, with papers standing off
+  the cork and strings running from pushpin to pushpin. Drag to turn it, Shift+drag to move, wheel or pinch to zoom.
+  Click a pin to go to it on the board. It's for looking around: editing stays on the ordinary board.
+- **3D look:** deeper shadows, curved paper and pushpins that stand out, on the ordinary board (Settings → Board).
+
 ## [0.22.0] - 2026-12-30
 
 ### Added

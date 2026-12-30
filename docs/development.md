@@ -204,4 +204,7 @@ Android signing: without the secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTOR
   computer apps record WebM/Opus instead. Recordings carry their length in the file name, because MediaRecorder's files
   don't say it. On Android `VoiceActivity.kt` starts the system's speech window (no microphone permission needed) and
   leaves the text in the share inbox with `voice: true`; texts not answered yet are kept in localStorage `pb.voice`.
+- The 3D view (`src/scene.ts`) is made of copies and only for looking. It draws in a fixed order from the wall to the
+  strings instead of using `preserve-3d`: Chromium's depth sorting mixed up pieces of the many tilted sheets. Above 150
+  cards they lie flat, because every raised card, shadow and pushpin is a layer for the graphics chip.
 - Notes and cards can't be resized yet.
