@@ -190,7 +190,16 @@ pub struct Pin {
     pub updated: u64,
 }
 
+/// A pin that shows another board is a link to this + the board's id. (Not a kind of its own: a
+/// version of Recolo that doesn't know it still opens and syncs the board, and shows a link.)
+pub const BOARD_URL: &str = "recolo://board/";
+
 impl Pin {
+    /// The board this pin shows, if it's a board pin.
+    pub fn board_ref(&self) -> Option<&str> {
+        self.url.as_deref().filter(|_| self.kind == Kind::Link)?.strip_prefix(BOARD_URL).filter(|id| !id.is_empty())
+    }
+
     /// Title, or the first line of text, or the url / path / file name.
     pub fn label(&self) -> String {
         if !self.title.is_empty() {
@@ -199,6 +208,9 @@ impl Pin {
         if let Some(line) = self.text.lines().map(str::trim).find(|l| !l.is_empty()) {
             let line = line.trim_start_matches("- [ ]").trim_start_matches("- [x]").trim();
             return line.chars().take(60).collect();
+        }
+        if self.board_ref().is_some() {
+            return "board".into();
         }
         if let Some(u) = &self.url {
             return u.clone();
@@ -323,7 +335,10 @@ pub struct Board {
     /// Whether AI assistants (the MCP server) may see this board at all. Off by default.
     #[serde(default, skip_serializing_if = "is_false")]
     pub ai_share: bool,
-    /// When the name or ai_share last changed (ms), for syncing.
+    /// The board this one is a part of (a sub-board), shown there by a board pin.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sub_of: Option<String>,
+    /// When the name, ai_share or sub_of last changed (ms), for syncing.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub meta_updated: u64,
     /// Removed pins and lines: id -> when (ms). Syncing uses these so a removal on one device
@@ -444,6 +459,7 @@ impl Board {
             edges: Vec::new(),
             next: 1,
             ai_share: false,
+            sub_of: None,
             meta_updated: 0,
             deleted: Default::default(),
             trash: Vec::new(),
@@ -471,6 +487,12 @@ impl Board {
     /// Shares the board with AI assistants or stops sharing it (and notes when, for syncing).
     pub fn set_ai_share(&mut self, share: bool) {
         self.ai_share = share;
+        self.meta_updated = now_ms();
+    }
+
+    /// Makes it a part of another board, or a board of its own.
+    pub fn set_sub_of(&mut self, parent: Option<&str>) {
+        self.sub_of = parent.map(String::from);
         self.meta_updated = now_ms();
     }
 
@@ -1187,6 +1209,7 @@ impl Board {
         if (other.meta_updated, &other.name) > (self.meta_updated, &self.name) {
             self.name = other.name.clone();
             self.ai_share = other.ai_share;
+            self.sub_of = other.sub_of.clone();
             self.meta_updated = other.meta_updated;
         }
         self.next = self.next.max(other.next);

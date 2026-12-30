@@ -4,6 +4,29 @@ Versions: a release with bug fixes only raises the last number (0.2.0 → 0.2.1)
 bigger changes raise the middle one (0.2.x → 0.3.0). Each version's section here becomes the
 text of its GitHub release.
 
+## [0.15.0] - 2026-12-30
+
+### Added
+- **Boards on boards:** a pin can show another board in miniature. Open it with a double-click; the blue
+  arrow at the top left (or U, or Android's back button) leads back. Tie strings to it like to any pin.
+- **Sub-boards:** the new + button (or Ctrl+B) makes a board as a part of the one you're on. The boards
+  list shows it below its board, and exporting a board takes its sub-boards along. "Make it a board of its
+  own" in the pin's menu turns it into a normal board, and back.
+- The same window links a board you already have.
+- `recolo add board "Name"` (`--new` for a sub-board).
+
+Removing the pin never deletes the board: it stays in the boards list. AI only learns of a board shown this
+way if that board is shared with AI too. Update the server and all your devices: older versions show these
+pins as links that lead nowhere.
+
+### Changed
+- The toolbar shows only icons on windows narrower than 1100 px, and its buttons are a little smaller on
+  narrow phones, to make room for +.
+
+### Fixed
+- An AI assistant asking for a board by a part of its name was told the full name of a board that isn't
+  shared with it.
+
 ## [0.14.0] - 2026-12-30
 
 ### Added

@@ -92,6 +92,22 @@ fn add_pin(app: State<App>, board: String, pin: NewPin) -> Res<Change> {
     ops::add_pin(&app.store, &board, pin, "app").map_err(e)
 }
 
+/// A new board as a part of this one, with the pin that shows it.
+#[tauri::command]
+fn make_sub_board(app: State<App>, board: String, name: String, x: Option<f64>, y: Option<f64>, parent: Option<String>) -> Res<Change> {
+    ops::make_sub_board(&app.store, &board, &name, x, y, parent, "app").map_err(e)
+}
+
+#[tauri::command]
+fn peek_boards(app: State<App>, ids: Vec<String>) -> Vec<recolo_core::Peek> {
+    ops::peek_boards(&app.store, &ids)
+}
+
+#[tauri::command]
+fn set_sub_of(app: State<App>, board: String, parent: Option<String>) -> Res<Board> {
+    app.store.set_sub_of(&board, parent.as_deref()).map_err(e)
+}
+
 #[tauri::command]
 fn update_pin(app: State<App>, board: String, id: String, patch: PinPatch) -> Res<Change> {
     ops::update_pin(&app.store, &board, &id, patch).map_err(e)
@@ -960,6 +976,9 @@ pub fn run() {
             delete_board,
             set_default_board,
             add_pin,
+            make_sub_board,
+            peek_boards,
+            set_sub_of,
             link_preview,
             link_picture,
             update_pin,

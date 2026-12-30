@@ -7,8 +7,8 @@ import { smartSnap, SNAP_PX, type Guide } from "./snap";
 import { loadGrid, saveGrid } from "./grid";
 import { COMMANDS, FIXED, commandOf, keyHint, keysOf, showKey } from "./keys";
 import { openSettings, syncLine, watchSync } from "./settings";
-import type { Arrow, Board, BoardSummary, Change, Edge, Found, Kind, NewPin, Pin, Shared } from "./types";
-import { COLORS, FOLDED_H, FOLDED_W, FOLDER_H } from "./types";
+import type { Arrow, Board, BoardSummary, Change, Edge, Found, Kind, NewPin, Peek, Pin, Shared } from "./types";
+import { boardRef, BOARD_URL, COLORS, FOLDED_H, FOLDED_W, FOLDER_H } from "./types";
 import { icons } from "./icons";
 import { applyCork } from "./cork";
 import { openPlayer, openViewer } from "./viewer";
@@ -49,6 +49,7 @@ app.innerHTML = `
   <div id="marquee" hidden></div>
 </div>
 <div class="hud hud-tl">
+  <button id="b-back" data-key="back" data-title="Back%" aria-label="Back" hidden>${icons.back}</button>
   <button id="b-boards" data-key="boards" data-title="Switch boards%">${icons.boards}<span>Boards</span></button>
   <h1 id="board-name" title="Click to rename"></h1>
   <button id="b-search" data-key="search" data-title="Search all boards%" aria-label="Search all boards">${icons.search}</button>
@@ -60,6 +61,7 @@ app.innerHTML = `
   <button id="b-path" title="Pin a file or folder on this computer">${icons.file}<span>File</span></button>
   <button id="b-folder" title="New folder (around the selected pins)">${icons.newFolder}<span>Folder</span></button>
   <button id="b-connect" data-key="string" data-title="Connect two pins with string%" aria-pressed="false">${icons.string}<span>String</span></button>
+  <button id="b-more" title="More things to pin" aria-label="More things to pin" aria-haspopup="menu">${icons.plus}<span>More</span></button>
   <button id="b-tray" title="Pins Claude added, waiting for a spot" hidden>${icons.claude}<span>From Claude</span><b id="tray-count"></b></button>
   <button id="b-keys" data-key="keys" data-title="Keyboard shortcuts%" aria-label="Keyboard shortcuts">?</button>
   <button id="b-theme" data-key="theme" data-title="Light / dark%"></button>
@@ -400,6 +402,7 @@ function inner(p: Pin): string {
     case "note":
       return `${pushpin}${claude}<div class="paper">${p.title ? `<div class="ttl">${esc(p.title)}</div>` : ""}<div class="body">${noteBody(p)}</div></div>`;
     case "link":
+      if (boardRef(p)) return pushpin + claude + boardCard(boardRef(p)!);
       return `${pushpin}${claude}<div class="card link">${p.asset ? `<div class="shot"><img src="${esc(assetUrlNow(b.id, p.asset))}" alt="" draggable="false" loading="lazy"/></div>` : ""}<div class="strip"><span class="ico">${icons.globe}</span><span>${esc(domain(p.url))}</span>${loadingLinks.has(p.id) ? `<span class="loading" role="status">loading preview…</span>` : ""}</div>
         <div class="ttl">${esc(p.title || domain(p.url))}</div>${p.text ? `<div class="desc">${esc(p.text)}</div>` : ""}<div class="sub" title="${esc(p.url)}">${esc(p.url)}</div></div>`;
     case "image": {
@@ -443,18 +446,108 @@ function inner(p: Pin): string {
 }
 
 // Kinds of pins, in the order a folder card lists them, with their icon and words.
-type ContentKind = "note" | "link" | "image" | "video" | "file" | "dir" | "folder";
-const KIND_ORDER: ContentKind[] = ["note", "link", "image", "video", "file", "dir", "folder"];
-const KIND_ICON: Record<ContentKind, keyof typeof icons> = { note: "note", link: "link", image: "image", video: "video", file: "file", dir: "dir", folder: "dir" };
+/** A pin that shows another board: its name and the board in miniature. */
+const peeks = new Map<string, Peek | null>(); // null: that board isn't here
+const NOTE_FILL: Record<string, string> = { red: "#ffcfca", blue: "#cfe4ff", green: "#d4f2c8", yellow: "#fff3a8", purple: "#e7d6fb", grey: "#e6e6e6" };
+
+const boardName = (id: string) => peeks.get(id)?.name ?? S.boards.find((b) => b.id === id)?.name;
+
+function boardCard(id: string): string {
+  const k = peeks.get(id), name = boardName(id);
+  const what = k === null ? "Not on this device" : !k ? "" : `${k.sub_of && k.sub_of === S.board!.id ? "Sub-board" : "Board"} · ${k.pins} pin${k.pins === 1 ? "" : "s"}`;
+  return `<div class="card link board"><div class="strip"><span class="ico">${icons.boards}</span><span>${what}</span></div><div class="mini">${k ? miniature(k) : ""}</div><div class="ttl">${esc(name ?? (k === null ? "Board not found" : "…"))}</div></div>`;
+}
+
+function miniature(k: Peek): string {
+  if (!k.items.length) return `<span class="none">empty</span>`;
+  const x0 = Math.min(...k.items.map((i) => i.x)), y0 = Math.min(...k.items.map((i) => i.y));
+  const w = Math.max(...k.items.map((i) => i.x + i.w)) - x0, hh = Math.max(...k.items.map((i) => i.y + i.h)) - y0;
+  const pad = Math.max(w, hh) * 0.05 + 12;
+  // Few pins aren't blown up to fill the card.
+  const vw = Math.max(w + 2 * pad, 700), vh = Math.max(hh + 2 * pad, 440), dot = Math.max(vw, vh * 1.6) / 90;
+  let pics = 0;
+  const box = (i: Peek["items"][number]) => {
+    const at = `x="${i.x}" y="${i.y}" width="${i.w}" height="${i.h}"`;
+    if (i.kind === "folder" && !i.folded) return `<rect ${at} class="m-open" vector-effect="non-scaling-stroke"/>`;
+    const card = `<rect ${at} ${i.kind === "folder" ? 'fill="#f5cd62"' : i.kind === "note" ? `fill="${NOTE_FILL[i.color ?? "red"] ?? NOTE_FILL.red}"` : 'class="m-card"'}/>`;
+    return card + (i.asset && pics++ < 24 ? `<image ${at} href="${esc(assetUrlNow(k.id, i.asset))}" preserveAspectRatio="xMidYMid slice"/>` : "");
+  };
+  const mid = (n: number) => ({ x: k.items[n].x + k.items[n].w / 2, y: k.items[n].y });
+  const line = ([a, b]: [number, number]) => `<path d="M${mid(a).x},${mid(a).y} L${mid(b).x},${mid(b).y}" class="m-line" vector-effect="non-scaling-stroke"/>`;
+  const pin = (i: Peek["items"][number], n: number) => `<circle cx="${mid(n).x}" cy="${i.y}" r="${dot}" class="m-pin c-${i.color ?? defaultColor[i.kind]}"/>`;
+  return `<svg viewBox="${x0 + w / 2 - vw / 2} ${y0 + hh / 2 - vh / 2} ${vw} ${vh}" aria-hidden="true">${k.items.map(box).join("")}${k.lines.map(line).join("")}${k.items.map(pin).join("")}</svg>`;
+}
+
+/** Fetches the miniatures of the boards shown here (`only`: of these, if they're shown). */
+async function loadPeeks(only?: string[]) {
+  const here = new Set((S.board?.pins ?? []).map((p) => boardRef(p)).filter((x): x is string => !!x));
+  const ids = [...here].filter((id) => !only || only.includes(id));
+  if (!ids.length) return;
+  let got: Peek[];
+  try {
+    got = await api.peekBoards(ids);
+  } catch {
+    return;
+  }
+  for (const id of ids) peeks.set(id, got.find((k) => k.id === id) ?? null);
+  render();
+}
+
+// Boards opened through a pin: the way back.
+let trail: string[] = [];
+let keepTrail = false;
+const backTo = () => trail[trail.length - 1] ?? S.boards.find((b) => b.id === S.board?.id)?.sub_of;
+
+async function enterBoard(id: string) {
+  if (peeks.get(id) === null) return toast("That board isn't on this device: it was deleted, or it hasn't arrived yet.", "info");
+  const from = S.board?.id;
+  keepTrail = true;
+  await openBoard(id);
+  keepTrail = false;
+  if (from && S.board?.id === id) {
+    trail.push(from);
+    // Android's back button (and the browser's) goes back too, instead of leaving.
+    window.history.pushState({ trail: trail.length }, "");
+  }
+  updateBack();
+}
+
+function goBack() {
+  if (trail.length && window.history.state?.trail === trail.length) window.history.back();
+  else leaveBoard();
+}
+addEventListener("popstate", (e) => {
+  if (trail.length && (e.state?.trail ?? 0) < trail.length) leaveBoard();
+});
+
+async function leaveBoard() {
+  const to = backTo();
+  if (!to) return;
+  const rest = trail.slice(0, -1);
+  await openBoard(to);
+  trail = rest;
+  updateBack();
+}
+
+function updateBack() {
+  const to = backTo();
+  $("b-back").hidden = !to;
+  $("b-back").dataset.title = to ? `Back to "${boardName(to) ?? "the board"}"%` : "Back%";
+  keyTitles();
+}
+
+type ContentKind = "board" | "note" | "link" | "image" | "video" | "file" | "dir" | "folder";
+const KIND_ORDER: ContentKind[] = ["note", "link", "image", "video", "file", "dir", "folder", "board"];
+const KIND_ICON: Record<ContentKind, keyof typeof icons> = { note: "note", link: "link", image: "image", video: "video", file: "file", dir: "dir", folder: "dir", board: "boards" };
 const KIND_WORDS: Record<ContentKind, [string, string]> = {
   note: ["note", "notes"], link: ["link", "links"], image: ["picture", "pictures"], video: ["video", "videos"],
-  file: ["file", "files"], dir: ["folder on disk", "folders on disk"], folder: ["folder", "folders"],
+  file: ["file", "files"], dir: ["folder on disk", "folders on disk"], folder: ["folder", "folders"], board: ["board", "boards"],
 };
 /** What a folder holds (all levels): [kind, how many], in a fixed order, only kinds that occur. */
 function folderContents(id: string): [ContentKind, number][] {
   const count = new Map<ContentKind, number>();
   for (const p of descendants(id)) {
-    const k: ContentKind = isVideo(p) ? "video" : (p.kind as ContentKind);
+    const k: ContentKind = isVideo(p) ? "video" : boardRef(p) ? "board" : (p.kind as ContentKind);
     count.set(k, (count.get(k) ?? 0) + 1);
   }
   return KIND_ORDER.filter((k) => count.has(k)).map((k) => [k, count.get(k)!]);
@@ -477,7 +570,7 @@ function render() {
   vis.forEach((p, i) => {
     keep.add(p.id);
     let el = pinsEl.querySelector<HTMLElement>(`[data-id="${p.id}"]`);
-    const key = JSON.stringify([p.updated, p.title, p.text, p.url, p.path, p.asset, p.color, p.folded, p.w, p.h, p.by, p.kind === "folder" ? JSON.stringify(folderContents(p.id)) : loadingLinks.has(p.id)]);
+    const key = JSON.stringify([p.updated, p.title, p.text, p.url, p.path, p.asset, p.color, p.folded, p.w, p.h, p.by, p.kind === "folder" ? JSON.stringify(folderContents(p.id)) : loadingLinks.has(p.id), boardRef(p) ? [peeks.get(boardRef(p)!), boardName(boardRef(p)!)] : 0]);
     if (!el) {
       el = h("div", { "data-id": p.id });
       pinsEl.append(el);
@@ -486,7 +579,7 @@ function render() {
       el.innerHTML = inner(p);
       rendered.set(p.id, key);
     }
-    el.className = `pin k-${p.kind}${p.folded ? " folded" : ""}${S.selected.has(p.id) ? " selected" : ""}${S.connectFrom === p.id ? " connect-from" : ""}`;
+    el.className = `pin k-${p.kind}${boardRef(p) ? " k-board" : ""}${p.folded ? " folded" : ""}${S.selected.has(p.id) ? " selected" : ""}${S.connectFrom === p.id ? " connect-from" : ""}`;
     el.dataset.color = p.color ?? defaultColor[p.kind];
     place(el, p);
     // Unfolded folders lie under the string; everything else on top of it.
@@ -501,6 +594,11 @@ function render() {
   }
   for (const id of [...S.selected]) if (!keep.has(id)) S.selected.delete(id);
   drawStrings();
+  const fresh = b.pins.map((p) => boardRef(p)).filter((r): r is string => !!r && !peeks.has(r));
+  if (fresh.length) {
+    fresh.forEach((r) => peeks.set(r, undefined as unknown as null)); // asked for once
+    loadPeeks(fresh);
+  }
   $("empty").hidden = vis.length > 0;
   const inbox = b.pins.filter((p) => p.inbox);
   $("b-tray").hidden = inbox.length === 0;
@@ -1019,6 +1117,7 @@ function setBoard(b: Board) {
   updateTrash();
   if (switched) {
     undoButtons();
+    if (!keepTrail) trail = [];
     rendered.clear();
     pinsEl.innerHTML = "";
     S.selected.clear();
@@ -1037,6 +1136,8 @@ function setBoard(b: Board) {
       S.view = v;
       applyView();
     } else requestAnimationFrame(fit);
+    loadPeeks();
+    updateBack();
   }
 }
 
@@ -1062,6 +1163,7 @@ async function openBoard(id?: string) {
 async function refreshBoards() {
   try {
     S.boards = await api.listBoards();
+    updateBack();
     if (boardsOpen) renderBoards();
   } catch {}
 }
@@ -1290,6 +1392,7 @@ function editNote(id: string) {
 async function editPin(id: string) {
   const p = byId(id);
   if (!p) return;
+  if (boardRef(p)) return renameBoard(boardRef(p)!);
   const f = [{ name: "title", label: p.kind === "folder" ? "Name" : "Title", value: p.title ?? "" }];
   if (p.kind === "note") f.push({ name: "text", label: "Text", value: p.text ?? "", type: "textarea" } as any);
   if (p.kind === "link") f.push({ name: "text", label: "Description", value: p.text ?? "", type: "textarea" } as any);
@@ -1310,7 +1413,9 @@ async function removeSelected() {
   const board = S.board.id;
   const r = await run(() => api.removePins(board, ids));
   if (r) {
-    toast(`Removed ${ids.length === 1 ? `"${label(r.removed.pins.find((p) => p.id === ids[0]))}"` : `${ids.length} pins`}`, "info", { label: "Undo", run: undo });
+    refreshBoards();
+    const boards = r.removed.pins.filter((p) => boardRef(p)).length;
+    toast(`Removed ${boards === 1 && ids.length === 1 ? `the pin of "${label(r.removed.pins[0])}" (the board stays in your boards list)` : ids.length === 1 ? `"${label(r.removed.pins.find((p) => p.id === ids[0]))}"` : `${ids.length} pins`}`, "info", { label: "Undo", run: undo });
   }
 }
 
@@ -1329,6 +1434,7 @@ function onTrash(x: number, y: number): boolean {
 function kindIcon(p?: Pin): string {
   if (!p) return "";
   if (isVideo(p)) return icons.video;
+  if (boardRef(p)) return icons.boards;
   return ({ note: icons.note, link: icons.link, image: icons.image, file: icons.file, dir: icons.dir, folder: icons.dir } as Record<string, string>)[p.kind] ?? icons.note;
 }
 
@@ -1453,6 +1559,7 @@ function showTrash() {
 
 function label(p?: Pin) {
   if (!p) return "";
+  if (boardRef(p) && !p.title) return boardName(boardRef(p)!) ?? "Board";
   return p.title || (p.text ?? "").split("\n").find((l) => l.trim())?.replace(/^\s*[-*] \[.\]\s?/, "").slice(0, 40) || domain(p.url) || baseName(p.path) || plainAsset(p.asset) || p.kind;
 }
 
@@ -1472,6 +1579,7 @@ function openPin(id: string) {
   if (p.kind === "folder") return run(() => api.fold(S.board!.id, id, !p.folded));
   if (p.kind === "image") return viewPicture(id);
   if (isVideo(p)) return playVideo(id);
+  if (boardRef(p)) return enterBoard(boardRef(p)!);
   openExternal(id);
 }
 
@@ -1498,8 +1606,29 @@ function viewPicture(id: string) {
   });
 }
 
+function boardItems(ref: string) {
+  const here = S.board!, k = peeks.get(ref), sub = k?.sub_of === here.id;
+  // A board can't become a part of one that is inside it.
+  let up: string | undefined = here.id;
+  for (let i = 0; up && up !== ref && i < 64; i++) up = S.boards.find((b) => b.id === up)?.sub_of ?? (up === here.id ? here.sub_of : undefined);
+  const set = async (parent: string | null, said: string) => {
+    try {
+      const b = await api.setSubOf(ref, parent);
+      await Promise.all([refreshBoards(), loadPeeks([ref])]);
+      toast(`"${b.name}" ${said}`);
+    } catch (err) {
+      toast(String(err), "error");
+    }
+  };
+  return [
+    { label: "Open the board", icon: icons.boards, hint: keyHint("open"), run: () => enterBoard(ref) },
+    !k ? null : sub ? { label: "Make it a board of its own", run: () => set(null, "is a board of its own now; this pin still leads to it") }
+      : up === ref ? null : { label: "Make it a sub-board of this one", run: () => set(here.id, `is a part of "${here.name}" now`) },
+  ];
+}
+
 function linkItems(id: string) {
-  const links = [...S.selected].filter((i) => byId(i)?.kind === "link"), many = links.length > 1, has = !!byId(id)?.asset;
+  const links = [...S.selected].filter((i) => byId(i)?.kind === "link" && !boardRef(byId(i))), many = links.length > 1, has = !!byId(id)?.asset;
   return [
     { label: many ? `Load ${links.length} previews` : has ? "Load the preview again" : "Load a preview", icon: icons.image, run: () => loadPreviews(links, { again: !many && has, say: true, merge: `preview${Date.now()}` }) },
     many ? null : { label: has ? "Another picture…" : "Choose a picture…", run: () => ((pictureFor = id), $("file-link").click()) },
@@ -1515,8 +1644,7 @@ function pinMenu(id: string, x: number, y: number) {
   const swatches = `<span class="mi-icon"></span><span class="swatches">${COLORS.map((c) => `<button class="sw c-${c}" data-c="${c}" title="${c}" aria-label="${c}"></button>`).join("")}</span>`;
   const items = [
     p.kind === "note" ? { label: "Edit text", icon: icons.note, hint: keyHint("open"), run: () => editNote(id) } : null,
-    p.kind === "link" ? { label: "Open link", icon: icons.link, run: () => openPin(id) } : null,
-    ...(p.kind === "link" ? linkItems(id) : []),
+    ...(boardRef(p) ? boardItems(boardRef(p)!) : p.kind === "link" ? [{ label: "Open link", icon: icons.link, run: () => openPin(id) }, ...linkItems(id)] : []),
     p.kind === "image" ? { label: "View", icon: icons.image, hint: keyHint("open"), run: () => viewPicture(id) } : null,
     (p.kind === "file" || p.kind === "dir" || p.kind === "image") && !(platform === "android" && p.asset)
       ? { label: p.kind === "image" ? "Open in default app" : "Open", icon: p.kind === "dir" ? icons.dir : icons.file, run: () => openExternal(id) }
@@ -1525,7 +1653,7 @@ function pinMenu(id: string, x: number, y: number) {
       ? { label: "Open containing folder", icon: icons.dir, run: () => api.revealPin(b, id).catch((e) => toast(String(e), "error")) }
       : null,
     p.kind === "folder" ? { label: p.folded ? "Unfold" : "Fold", icon: icons.dir, run: () => run(() => api.fold(b, id, !p.folded)) } : null,
-    { label: "Edit…", hint: keyHint("edit"), run: () => editPin(id) },
+    { label: boardRef(p) ? "Rename the board…" : "Edit…", hint: keyHint("edit"), run: () => editPin(id) },
     p.kind !== "folder" ? { label: S.selected.size > 1 ? "Duplicate pins" : "Duplicate", hint: keyHint("duplicate"), run: duplicate } : null,
     { label: "Copy as text", hint: "Ctrl+C", run: copySelected },
     canSave(p) ? { label: platform === "android" ? "Save to Downloads" : "Save a copy…", hint: keyHint("save"), run: () => saveCopy(id) } : null,
@@ -1609,12 +1737,66 @@ function nextColour() {
   });
 }
 
+/** Pins a board: a new sub-board, or one that's there already. */
+function pinBoard(at = centre()) {
+  closeMenu();
+  document.getElementById("pin-board")?.remove();
+  const here = S.board!;
+  const others = S.boards.filter((b) => b.id !== here.id);
+  const win = h("div", { id: "pin-board", class: "window active pb-dialog", role: "dialog", "aria-label": "Pin a board" });
+  win.innerHTML = `<div class="title-bar"><div class="title-bar-text">Pin a board</div><div class="title-bar-controls"><button aria-label="Close" data-x></button></div></div>
+    <div class="window-body has-space"><form><label for="pb-name">A new sub-board, a part of "${esc(here.name)}"</label><div class="bl-new"><input id="pb-name" placeholder="Name" autocomplete="off"/><button class="default">Make it</button></div></form>
+    ${others.length ? `<p class="pb-or">Or a board you have:</p><ul class="board-list" role="listbox" aria-label="Your boards">${others.map((b) => `<li role="option" tabindex="0" aria-selected="false" data-id="${esc(b.id)}"><span class="bl-icon">${icons.boards}</span><span class="bl-name">${esc(b.name)}</span><span class="bl-count">${b.pins}</span></li>`).join("")}</ul>` : ""}</div>`;
+  const shade = h("div", { class: "shade" });
+  const close = () => {
+    win.remove();
+    shade.remove();
+  };
+  const spot = { x: at.x - 130, y: at.y - 90 };
+  const pick = (id: string) => {
+    close();
+    run(() => api.addPin(here.id, { kind: "link", url: BOARD_URL + id, ...spot })).then((r) => r?.pin && select([r.pin.id]));
+  };
+  win.querySelector("form")!.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const name = win.querySelector<HTMLInputElement>("#pb-name")!.value.trim();
+    if (!name) return;
+    close();
+    const r = await run(() => api.makeSubBoard(here.id, name, spot.x, spot.y));
+    if (r?.pin) select([r.pin.id]);
+    refreshBoards();
+  });
+  win.querySelectorAll<HTMLElement>("li[data-id]").forEach((li) => li.addEventListener("click", () => pick(li.dataset.id!)));
+  win.addEventListener("keydown", (e) => {
+    e.stopPropagation();
+    const li = (e.target as Element).closest<HTMLElement>("li[data-id]");
+    if (e.key === "Escape") close();
+    if (li && (e.key === "Enter" || e.key === " ")) {
+      e.preventDefault();
+      pick(li.dataset.id!);
+    }
+  });
+  win.querySelector("[data-x]")!.addEventListener("click", close);
+  shade.addEventListener("pointerdown", close);
+  document.body.append(shade, win);
+  win.querySelector<HTMLInputElement>("#pb-name")!.focus();
+}
+
+/** The + in the toolbar: what doesn't have a button of its own. */
+$("b-more").addEventListener("click", () => {
+  const r = $("b-more").getBoundingClientRect();
+  menu(r.left, innerWidth <= 560 ? r.top - 60 : r.bottom + 4, [{ label: "Board…", icon: icons.boards, hint: keyHint("subboard"), run: () => pinBoard() }]);
+});
+$("b-back").addEventListener("click", goBack);
+
 /** Ctrl+PgDn / PgUp: the next / previous board in the list. */
 async function nextBoard(step: number) {
   if (!S.boards.length) await refreshBoards();
-  const i = S.boards.findIndex((b) => b.id === S.board?.id);
-  if (S.boards.length < 2) return;
-  openBoard(S.boards[(i + step + S.boards.length) % S.boards.length].id);
+  // Sub-boards are reached through their board, not one by one here.
+  const list = S.boards.filter((b) => !b.sub_of || b.id === S.board?.id);
+  const i = list.findIndex((b) => b.id === S.board?.id);
+  if (list.length < 2) return;
+  openBoard(list[(i + step + list.length) % list.length].id);
 }
 
 /** Pictures and files the board carries can be saved (downloaded). */
@@ -1807,6 +1989,7 @@ function planeMenu(x: number, y: number) {
     { label: platform === "desktop" ? "File on this computer…" : "File…", icon: icons.file, run: () => addFiles(at) },
     platform === "desktop" ? { label: "Folder on this computer…", icon: icons.dir, run: () => addFolder(at) } : null,
     platform === "desktop" ? { label: "Copy files into the board…", icon: icons.file, run: () => copyFilesIn(at) } : null,
+    { label: "Board here…", icon: icons.boards, hint: keyHint("subboard"), run: () => pinBoard(at) },
     { label: "Folder here…", icon: icons.newFolder, run: async () => {
       const v = await dialog("New folder", [{ name: "name", label: "Name" }], "Make folder");
       if (v?.name.trim()) run(() => api.makeFolder(S.board!.id, v.name.trim(), [], at.x, at.y));
@@ -2643,7 +2826,7 @@ async function duplicate() {
 function pinText(p: Pin): string {
   switch (p.kind) {
     case "note": return [p.title, p.text].filter(Boolean).join("\n");
-    case "link": return p.title && p.title !== p.url ? `${p.title} ${p.url}` : p.url ?? "";
+    case "link": return boardRef(p) ? label(p) : p.title && p.title !== p.url ? `${p.title} ${p.url}` : p.url ?? "";
     case "file": case "dir": return p.path ?? "";
     case "image": return p.url || p.title || p.asset || "";
     default: return p.title ?? "";
@@ -2828,6 +3011,8 @@ const ACTIONS: Record<string, () => unknown> = {
   strings: () => setStringMode(STRING_MODES[(STRING_MODES.indexOf(stringMode) + 1) % 3]),
   grid: () => toggleGrid(),
   boards: () => toggleBoards(),
+  subboard: () => pinBoard(),
+  back: () => (backTo() ? goBack() : false),
   next: () => nextBoard(1),
   prev: () => nextBoard(-1),
   export: () => exportBoard(),
@@ -2997,6 +3182,20 @@ function toggleBoards(on = !boardsOpen) {
   }
 }
 
+/** The boards with their sub-boards below them. */
+function boardTree(): { b: BoardSummary; level: number }[] {
+  const out: { b: BoardSummary; level: number }[] = [], done = new Set<string>();
+  const add = (b: BoardSummary, level: number) => {
+    if (done.has(b.id)) return;
+    done.add(b.id);
+    out.push({ b, level });
+    for (const c of S.boards) if (c.sub_of === b.id) add(c, level + 1);
+  };
+  for (const b of S.boards) if (!b.sub_of) add(b, 0);
+  for (const b of S.boards) add(b, 0); // two boards inside each other (made on two devices)
+  return out;
+}
+
 function renderBoards() {
   const cur = S.board?.id;
   boardsWin.innerHTML = `
@@ -3004,7 +3203,7 @@ function renderBoards() {
       <div class="title-bar-controls"><button aria-label="Close" data-x></button></div></div>
     <div class="window-body">
       <ul class="board-list" role="listbox" aria-label="Boards">
-        ${S.boards.map((b) => `<li role="option" aria-selected="${b.id === cur}" data-id="${esc(b.id)}">
+        ${boardTree().map(({ b, level }) => `<li role="option" aria-selected="${b.id === cur}" data-id="${esc(b.id)}"${level ? ` class="is-sub" style="margin-left:${Math.min(level, 6) * 16}px"` : ""}>
           <span class="bl-icon">${icons.boards}</span>
           <span class="bl-name">${esc(b.name)}${b.default ? ` <small>(default)</small>` : ""}</span>
           <span class="bl-ai" title="Share with AI assistants (MCP)"><input type="checkbox" id="bl-ai-${esc(b.id)}" data-ai="${esc(b.id)}" ${b.ai_share ? "checked" : ""}/><label for="bl-ai-${esc(b.id)}">AI</label></span>
@@ -3050,7 +3249,7 @@ function renderBoards() {
         refreshBoards();
       }
       if (btn.dataset.a === "delete") {
-        if (!(await confirmBox("Delete board", `Move "${b.name}" to the trash folder? Its pins go with it.`, "Delete"))) return;
+        if (!(await confirmBox("Delete board", `Move "${b.name}" to the trash folder? Its pins go with it.${S.boards.some((x) => x.sub_of === b.id) ? " Its sub-boards stay, as boards of their own." : ""}`, "Delete"))) return;
         try {
           await api.deleteBoard(b.id);
           S.board = null;
@@ -3108,13 +3307,15 @@ async function importBoard(from: string | File) {
   }
 }
 
-async function renameBoard() {
-  const b = S.board;
+async function renameBoard(id = S.board?.id) {
+  const b = id === S.board?.id ? S.board : S.boards.find((x) => x.id === id);
   if (!b) return;
   const v = await dialog("Rename board", [{ name: "name", label: "Name", value: b.name }], "Rename");
   if (!v?.name.trim()) return;
   try {
-    setBoard(await api.renameBoard(b.id, v.name.trim()));
+    const r = await api.renameBoard(b.id, v.name.trim());
+    if (r.id === S.board?.id) setBoard(r);
+    else await loadPeeks([r.id]);
     refreshBoards();
   } catch (err) {
     toast(String(err), "error");
@@ -3339,7 +3540,7 @@ $("b-theme").addEventListener("click", () => {
   setThemeIcon();
 });
 $("b-boards").addEventListener("click", () => toggleBoards());
-$("board-name").addEventListener("click", renameBoard);
+$("board-name").addEventListener("click", () => renameBoard());
 $("b-note").addEventListener("click", () => addNote());
 $("b-link").addEventListener("click", () => addLink());
 $("b-image").addEventListener("click", () => pickImages());
@@ -3420,6 +3621,7 @@ addEventListener("pb-reload", () => reload());
   onBoardChanged(
     (id) => {
       if (id === S.board?.id && !S.busy && !drag) reload();
+      else if (peeks.has(id)) loadPeeks([id]);
       refreshBoards();
     },
     refreshBoards,

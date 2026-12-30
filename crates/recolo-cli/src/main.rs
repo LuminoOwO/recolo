@@ -135,6 +135,15 @@ struct Common {
 
 #[derive(Subcommand)]
 enum AddCmd {
+    /// A pin that shows another board: one that exists, or a new sub-board
+    Board {
+        name: String,
+        /// Make a new board as a part of this one
+        #[arg(long)]
+        new: bool,
+        #[command(flatten)]
+        c: Common,
+    },
     /// A note (use "- [ ] thing" lines for a checklist)
     Note {
         #[arg(allow_hyphen_values = true)]
@@ -280,7 +289,8 @@ fn run(cli: Cli) -> Result<(), String> {
                 for b in list {
                     let tray = if b.inbox > 0 { format!(", {} waiting from Claude", b.inbox) } else { String::new() };
                     let ai = if b.ai_share { ", shared with AI" } else { "" };
-                    println!("{} {:<24} {} pins{tray}{ai}   ({})", if b.default { "*" } else { " " }, b.name, b.pins, b.id);
+                    let sub = b.sub_of.map(|p| format!(", part of {p}")).unwrap_or_default();
+                    println!("{} {:<24} {} pins{tray}{ai}{sub}   ({})", if b.default { "*" } else { " " }, b.name, b.pins, b.id);
                 }
             }
         }
@@ -365,6 +375,20 @@ fn run(cli: Cli) -> Result<(), String> {
         Cmd::Add { what } => {
             let (mut new, common) = match what {
                 AddCmd::Note { text, c } => (NewPin { kind: Some(Kind::Note), text: text.replace("\\n", "\n"), ..Default::default() }, Some(c)),
+                AddCmd::Board { name, new, c } => {
+                    let here = board()?;
+                    let id = if new {
+                        let made = s.create(&name).map_err(|e| e.to_string())?;
+                        s.set_sub_of(&made.id, Some(&here)).map_err(|e| e.to_string())?;
+                        made.id
+                    } else {
+                        s.resolve(Some(&name)).map_err(|e| e.to_string())?
+                    };
+                    if id == here {
+                        return Err("a board can't show itself".into());
+                    }
+                    (NewPin { kind: Some(Kind::Link), url: Some(format!("{}{id}", recolo_core::BOARD_URL)), ..Default::default() }, Some(c))
+                }
                 AddCmd::Link { url, c } => {
                     let url = if url.contains("://") { url } else { format!("https://{url}") };
                     (NewPin { kind: Some(Kind::Link), url: Some(url), ..Default::default() }, Some(c))

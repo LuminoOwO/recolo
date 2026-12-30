@@ -1,7 +1,7 @@
 // Talks to the Rust side (src-tauri/src/lib.rs). As the web page of recolo-server it talks to
 // the server's API instead; in a plain browser (`npm run dev` for layout work) to an in-memory board.
 
-import type { Arrow, AiRule, Board, BoardSummary, Change, Edge, Found, NewPin, Pin, PinPatch, Removed, Shared } from "./types";
+import type { Arrow, AiRule, Board, BoardSummary, Change, Edge, Found, NewPin, Peek, Pin, PinPatch, Removed, Shared } from "./types";
 import { mock, mockEvents } from "./mock";
 
 /** Per-computer settings (the app's config folder, not the shared data folder). */
@@ -123,6 +123,12 @@ export const api = {
   deleteBoard: (board: string) => call<void>("delete_board", { board }),
   setDefaultBoard: (board: string) => call<void>("set_default_board", { board }),
   addPin: (board: string, pin: NewPin) => call<Change>("add_pin", { board, pin }),
+  /** A new board as a part of this one, with the pin that shows it. */
+  makeSubBoard: (board: string, name: string, x: number, y: number, parent?: string) => call<Change>("make_sub_board", { board, name, x, y, parent: parent ?? null }),
+  /** Boards in miniature (those that aren't here are left out). */
+  peekBoards: (ids: string[]) => call<Peek[]>("peek_boards", { ids }),
+  /** Makes a board a sub-board of another, or (null) a board of its own. */
+  setSubOf: (board: string, parent: string | null) => call<Board>("set_sub_of", { board, parent }),
   updatePin: (board: string, id: string, patch: PinPatch) => call<Change>("update_pin", { board, id, patch }),
   movePins: (board: string, moves: { id: string; x: number; y: number }[]) => call<Change>("move_pins", { board, moves }),
   setParent: (board: string, id: string, folder: string | null) => call<Change>("set_parent", { board, id, folder }),

@@ -38,6 +38,8 @@ export const COMMANDS: Command[] = [
   { id: "strings", what: "Strings: on top / behind the pins / hidden", keys: ["L"] },
   { id: "grid", what: "Grid on / off (lines and snapping)", keys: ["Ctrl+'"] },
   { id: "boards", what: "Boards list", keys: ["B"] },
+  { id: "subboard", what: "Pin a board: a new sub-board or one you have", keys: ["Ctrl+B"] },
+  { id: "back", what: "Back to the board you came from", keys: ["U"] },
   { id: "next", what: "Next board", keys: ["Ctrl+PageDown"] },
   { id: "prev", what: "Previous board", keys: ["Ctrl+PageUp"] },
   { id: "export", what: "Export the board as a file", keys: ["Ctrl+E"] },

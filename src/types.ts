@@ -48,6 +48,8 @@ export interface Board {
   next: number;
   /** Shared with AI assistants (the MCP server). Off by default. */
   ai_share?: boolean;
+  /** The board this one is a part of (a sub-board). */
+  sub_of?: string;
   /** The trash (deletion history), oldest first. */
   trash?: TrashEntry[];
 }
@@ -73,6 +75,8 @@ export interface BoardSummary {
   updated: number;
   default: boolean;
   ai_share: boolean;
+  /** The board it's a sub-board of (as long as a pin there shows it). */
+  sub_of?: string;
 }
 
 export type AiRule = "open" | "read_only" | "hidden";
@@ -140,3 +144,17 @@ export interface Shared {
   subject: string;
   files: { path: string; name: string; mime: string }[];
 }
+
+/** A board in miniature, for the pin that shows it (recolo-core Peek). */
+export interface Peek {
+  id: string;
+  name: string;
+  sub_of?: string;
+  pins: number;
+  items: { kind: Kind; x: number; y: number; w: number; h: number; color?: string; asset?: string; folded?: boolean }[];
+  lines: [number, number][];
+}
+
+/** A pin that shows another board is a link to this + the board's id. */
+export const BOARD_URL = "recolo://board/";
+export const boardRef = (p?: { kind: Kind; url?: string } | null): string | undefined => (p?.kind === "link" && p.url?.startsWith(BOARD_URL) && p.url.slice(BOARD_URL.length)) || undefined;

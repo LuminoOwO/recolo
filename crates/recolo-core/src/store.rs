@@ -21,7 +21,42 @@ pub struct BoardSummary {
     pub default: bool,
     /// Shared with AI assistants (the MCP server).
     pub ai_share: bool,
+    /// The board it's a sub-board of, as long as a pin there shows it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sub_of: Option<String>,
 }
+
+/// A board in miniature, as a board pin shows it.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Peek {
+    pub id: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sub_of: Option<String>,
+    /// How many pins it has.
+    pub pins: usize,
+    /// Its cards, those in folded folders left out (at most [`PEEK_MAX`]).
+    pub items: Vec<PeekItem>,
+    /// Its strings, as pairs of indexes into `items`.
+    pub lines: Vec<(usize, usize)>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct PeekItem {
+    pub kind: Kind,
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asset: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub folded: bool,
+}
+
+const PEEK_MAX: usize = 300;
 
 #[derive(Serialize, Deserialize, Default)]
 #[serde(default)]
@@ -164,6 +199,8 @@ impl Store {
     pub fn list(&self) -> Result<Vec<BoardSummary>> {
         let def = self.config().default_board;
         let mut out = Vec::new();
+        // Which boards show which others.
+        let mut shown = std::collections::HashSet::new();
         for entry in fs::read_dir(self.root.join("boards"))? {
             let entry = entry?;
             let id = entry.file_name().to_string_lossy().to_string();
@@ -171,6 +208,7 @@ impl Store {
                 continue;
             }
             if let Ok(b) = self.load(&id) {
+                shown.extend(b.pins.iter().filter_map(Pin::board_ref).map(|r| (id.clone(), r.to_string())));
                 out.push(BoardSummary {
                     default: def.as_deref() == Some(id.as_str()),
                     id,
@@ -179,11 +217,68 @@ impl Store {
                     inbox: b.pins.iter().filter(|p| p.inbox).count(),
                     updated: b.updated,
                     ai_share: b.ai_share,
+                    sub_of: b.sub_of,
                 });
             }
         }
+        // Its pin was removed: the board must stay reachable, so it's listed as one of its own.
+        for b in &mut out {
+            b.sub_of = b.sub_of.take().filter(|p| shown.contains(&(p.clone(), b.id.clone())));
+        }
         out.sort_by(|a, b| b.updated.cmp(&a.updated).then(a.name.cmp(&b.name)));
         Ok(out)
+    }
+
+    /// A board in miniature.
+    pub fn peek(&self, id: &str) -> Result<Peek> {
+        let b = self.load(id)?;
+        let shown = |p: &Pin| {
+            let mut up = p.parent.as_deref().and_then(|f| b.pin(f));
+            for _ in 0..64 {
+                match up {
+                    Some(f) if f.folded => return false,
+                    Some(f) => up = f.parent.as_deref().and_then(|f| b.pin(f)),
+                    None => break,
+                }
+            }
+            !b.in_tray(&p.id)
+        };
+        let mut pins: Vec<&Pin> = b.pins.iter().filter(|p| shown(p)).collect();
+        // Open folders lie under what's in them.
+        pins.sort_by_key(|p| p.kind != Kind::Folder || p.folded);
+        pins.truncate(PEEK_MAX);
+        let at = |id: &str| pins.iter().position(|p| p.id == id);
+        Ok(Peek {
+            lines: b.edges.iter().filter_map(|e| Some((at(&e.from)?, at(&e.to)?))).collect(),
+            items: pins
+                .iter()
+                .map(|p| {
+                    let r = p.rect();
+                    PeekItem { kind: p.kind, x: r.x, y: r.y, w: r.w, h: r.h, color: p.color.clone(), asset: p.asset.clone().filter(|_| p.kind != Kind::File), folded: p.folded }
+                })
+                .collect(),
+            pins: b.pins.iter().filter(|p| !p.inbox).count(),
+            id: b.id.clone(),
+            name: b.name.clone(),
+            sub_of: b.sub_of.clone(),
+        })
+    }
+
+    /// Makes a board a sub-board of another one, or a board of its own (`None`).
+    pub fn set_sub_of(&self, id: &str, parent: Option<&str>) -> Result<Board> {
+        let mut up = parent.map(String::from);
+        for _ in 0..64 {
+            let Some(p) = up else { break };
+            if p == id {
+                return err("a board can't be inside itself");
+            }
+            up = self.load(&p)?.sub_of;
+        }
+        Ok(self.update(id, |b| {
+            b.set_sub_of(parent);
+            Ok(())
+        })?
+        .0)
     }
 
     pub fn load(&self, id: &str) -> Result<Board> {

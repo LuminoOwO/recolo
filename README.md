@@ -47,6 +47,7 @@ recolo add image ~/Pictures/desk.jpg
 recolo add file ~/thinkpad/battery-log.csv
 recolo add dir ~/Projects/recolo
 recolo add folder "Homelab rack" p3 p4      # a folder around pins p3 and p4
+recolo add board "Garden" --new             # a sub-board; without --new: a pin of a board you have
 recolo connect "TLP" battery-log --label logs
 recolo fold "Homelab rack"
 recolo mv p7 --in "Homelab rack"            # or --out, or --at 400,300

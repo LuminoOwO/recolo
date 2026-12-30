@@ -436,12 +436,13 @@ html[data-strings="hidden"] #strings, html[data-strings="hidden"] #strings-live.
 }
 
 /* ---------- small screens (phones) ---------- */
-@media (max-width: 900px) {
+@media (max-width: 1100px) {
   .hud-tr button span { display: none; }
   .hud-tr button { padding: 0 7px; }
 }
 @media (max-width: 560px) {
-  :root { --hb: 40px; }
+  /* As big as nine of them fit beside each other (seven in the toolbar, two next to it). */
+  :root { --hb: clamp(30px, calc((100vw - 77px) / 9), 40px); }
   .hud-tl { top: calc(8px + env(safe-area-inset-top, 0px)); left: 8px; right: 8px; translate: 0 var(--vv-top, 0px); }
   .hud-tr { top: auto; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); left: 8px; right: auto; flex-wrap: wrap; max-width: calc(100vw - 24px - var(--br-w, 96px)); }
   .hud-br { bottom: calc(8px + env(safe-area-inset-bottom, 0px)); right: 8px; height: var(--tr-h, auto); align-items: stretch; }
@@ -451,8 +452,8 @@ html[data-strings="hidden"] #strings, html[data-strings="hidden"] #strings-live.
   #connect-bar button { width: auto; padding: 0 10px; }
   #connect-bar .seg button:not([aria-pressed="true"]) { display: inline-flex; }
   #toast { bottom: calc(var(--tr-h, 50px) * 2 + 32px + env(safe-area-inset-bottom, 0px)); }
-  /* Every toolbar button is the same square, big enough to tap: 40 px, 34 px on narrow phones so the
-     bottom row still fits in one line. */
+  /* Every toolbar button is the same square, big enough to tap: 40 px, a bit less on narrow phones so
+     the bottom row still fits in one line. */
   .hud button { width: var(--hb); min-width: var(--hb); height: var(--hb); min-height: var(--hb); padding: 0; justify-content: center; }
   .hud button svg { width: 18px; height: 18px; }
   #b-tray { position: relative; }
@@ -576,7 +577,6 @@ input[type="checkbox"]:checked + label::after { top: 1px; }
 #viewer .v-title { color: var(--hud-text); text-shadow: var(--hud-glow); font-size: 12px; padding: 0 8px; max-width: 40vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #viewer .v-title small { opacity: 0.7; margin-left: 6px; }
 #viewer .v-bar button { min-width: 0; padding: 0 10px; }
-@media (max-width: 399px) { :root { --hb: 34px; } }
 @media (max-width: 560px) { #viewer [data-ext], #viewer [data-zoom] { display: none; } #viewer .v-title { max-width: 46vw; } }
 
 /* Menu rows: icon in the Windows 7 gutter, label after the line. */
@@ -609,3 +609,16 @@ button:focus-visible { outline: none; box-shadow: inset 0 0 0 1px #34deffdd, var
 /* An empty board says what to do. */
 #empty { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 150; max-width: min(420px, calc(100vw - 40px)); padding: 14px 18px; text-align: center; line-height: 1.6; color: var(--hud-text); text-shadow: var(--hud-glow); font-size: 13px; pointer-events: none; }
 #empty b { font-size: 15px; display: block; margin-bottom: 4px; }
+
+/* ---------- pins that show another board ---------- */
+.card.board .strip { padding-bottom: 5px; }
+.card.board .mini { position: relative; aspect-ratio: 16 / 10; background: var(--cork); background-image: var(--cork-tex, none); background-size: 256px; box-shadow: inset 0 1px 5px rgba(0, 0, 0, 0.45); overflow: hidden; }
+.card.board .mini svg { display: block; width: 100%; height: 100%; }
+.card.board .mini .none { position: absolute; inset: 0; display: grid; place-content: center; font-style: italic; color: #fff; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8); }
+.card.board .ttl { padding: 7px 10px 9px; margin: 0; border-top: 1px solid var(--card-bd); }
+.m-card { fill: var(--card); }
+.m-open { fill: rgba(150, 195, 235, 0.45); stroke: rgba(30, 57, 91, 0.7); stroke-width: 1; }
+.m-line { stroke: #b3261c; stroke-width: 1.2; fill: none; }
+.m-pin.c-red { fill: #d8342a; } .m-pin.c-blue { fill: #1f7fd6; } .m-pin.c-green { fill: #3f9a2c; } .m-pin.c-yellow { fill: #e6b400; } .m-pin.c-purple { fill: #8346c4; } .m-pin.c-grey { fill: #7d858d; }
+.pb-or { margin: 12px 0 6px; }
+#pin-board .board-list { min-height: 0; max-height: 34vh; }

@@ -5,12 +5,13 @@
 //! ```text
 //! board.json
 //! assets/<picture or file>
+//! boards/<id>/...               (its sub-boards, laid out the same way)
 //! ```
 //!
 //! Only what the board shows goes in: not its trash, and not whether it's shared with AI (whoever
 //! imports a board decides that anew).
 
-use crate::{name_fingerprint, now_ms, slug, write_atomic, Board, Error, Result, Store};
+use crate::{name_fingerprint, now_ms, slug, write_atomic, Board, Error, Result, Store, BOARD_URL};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
 use std::io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write};
@@ -39,21 +40,21 @@ pub fn bundle_name(board: &str) -> String {
 impl Store {
     /// Writes a board with its pictures and files into one file.
     pub fn export(&self, id: &str, to: &Path) -> Result<Exported> {
-        let mut b = self.load(id)?;
-        b.trash.clear();
-        b.deleted.clear();
-        b.ai_share = false;
+        let boards = self.with_sub_boards(id)?;
         let mut done = Exported::default();
         let tmp = to.with_file_name(format!(".{}.{}.tmp", to.file_name().map(|n| n.to_string_lossy()).unwrap_or_default(), std::process::id()));
         let at = |e: std::io::Error| Error(format!("{}: {e}", to.display()));
         let result = (|| {
             let mut z = ZipWriter::new(File::create(&tmp).map_err(at)?);
-            z.add("board.json", &mut serde_json::to_vec_pretty(&b)?.as_slice()).map_err(at)?;
-            let files: BTreeSet<&str> = b.pins.iter().filter_map(|p| p.asset.as_deref()).collect();
-            for f in files {
-                match self.asset_path(id, f) {
-                    Some(p) => z.add(&format!("assets/{f}"), &mut File::open(p)?).map_err(at)?,
-                    None => done.missing += 1,
+            for b in &boards {
+                let dir = if b.id == id { String::new() } else { format!("boards/{}/", b.id) };
+                z.add(&format!("{dir}board.json"), &mut serde_json::to_vec_pretty(b)?.as_slice()).map_err(at)?;
+                let files: BTreeSet<&str> = b.pins.iter().filter_map(|p| p.asset.as_deref()).collect();
+                for f in files {
+                    match self.asset_path(&b.id, f) {
+                        Some(p) => z.add(&format!("{dir}assets/{f}"), &mut File::open(p)?).map_err(at)?,
+                        None => done.missing += 1,
+                    }
                 }
             }
             z.finish().map_err(at)?;
@@ -65,72 +66,128 @@ impl Store {
         result.map(|_| done)
     }
 
-    /// Makes a new board from an exported file. `max_file`: the largest picture or file taken.
-    pub fn import(&self, from: &Path, max_file: u64) -> Result<Board> {
-        let not_one = |why: &str| Error(format!("this isn't an exported board ({why})"));
-        let file = File::open(from).map_err(|e| Error(format!("{}: {e}", from.display())))?;
-        let mut z = ZipReader::open(file).map_err(|e| not_one(&e.to_string()))?;
-        let mut json = Vec::new();
-        z.read("board.json", MAX_JSON, &mut json).map_err(|e| not_one(&e.to_string()))?;
-        let mut b: Board = serde_json::from_slice(&json).map_err(|e| not_one(&format!("board.json: {e}")))?;
-
-        // Built beside the boards (names with a dot aren't listed), then moved into place at once.
-        let tmp = self.board_dir(&format!(".import-{}-{}", std::process::id(), now_ms()));
-        fs::create_dir_all(tmp.join("assets"))?;
-        let result = (|| {
-            let mut names: BTreeMap<String, Option<String>> = BTreeMap::new();
-            for p in &mut b.pins {
-                let Some(a) = p.asset.clone() else { continue };
-                if !names.contains_key(&a) {
-                    let safe = !a.is_empty() && !a.starts_with('.') && !a.contains(['/', '\\']);
-                    let got = if safe { self.unpack_asset(&mut z, &tmp, &a, max_file)? } else { None };
-                    names.insert(a.clone(), got);
-                }
-                // Not in the file: the pin keeps the name, and shows that its picture is missing.
-                match names.get(&a) {
-                    Some(Some(n)) => p.asset = Some(n.clone()),
-                    _ if a.contains(['/', '\\']) || a.starts_with('.') => p.asset = None,
-                    _ => {}
-                }
-            }
-            let taken: BTreeSet<String> = self.list()?.into_iter().map(|b| b.name.to_lowercase()).collect();
-            let name = if b.name.trim().is_empty() { "Imported board".to_string() } else { b.name.trim().to_string() };
-            b.name = name.clone();
-            let mut n = 2;
-            while taken.contains(&b.name.to_lowercase()) {
-                b.name = format!("{name} ({n})");
-                n += 1;
-            }
-            b.rev = 1;
-            b.updated = now_ms();
-            b.meta_updated = b.updated;
-            b.ai_share = false;
-            b.trash.clear();
-            b.deleted.clear();
-            b.repair();
-            let base = slug(&b.name);
-            let mut n = 1;
-            loop {
-                b.id = if n == 1 { base.clone() } else { format!("{base}-{n}") };
-                n += 1;
-                let dir = self.board_dir(&b.id);
-                if dir.exists() {
+    /// A board and all its sub-boards (and theirs), as they're exported.
+    fn with_sub_boards(&self, id: &str) -> Result<Vec<Board>> {
+        let mut out = vec![self.load(id)?];
+        let mut i = 0;
+        while i < out.len() {
+            let refs: Vec<String> = out[i].pins.iter().filter_map(|p| p.board_ref().map(String::from)).collect();
+            for r in refs {
+                if out.iter().any(|b| b.id == r) {
                     continue;
                 }
-                write_atomic(&tmp.join("board.json"), &serde_json::to_vec_pretty(&b)?)?;
-                fs::rename(&tmp, dir)?;
-                return Ok(b);
+                // Boards it only links to stay where they are.
+                if let Some(sub) = self.load(&r).ok().filter(|s| s.sub_of.as_deref() == Some(&out[i].id)) {
+                    out.push(sub);
+                }
             }
-        })();
-        if result.is_err() {
-            let _ = fs::remove_dir_all(&tmp);
+            i += 1;
         }
+        for b in &mut out {
+            b.trash.clear();
+            b.deleted.clear();
+            b.ai_share = false;
+        }
+        out[0].sub_of = None;
+        Ok(out)
+    }
+
+    /// Makes a new board (with its sub-boards) from an exported file. `max_file`: the largest picture
+    /// or file taken.
+    pub fn import(&self, from: &Path, max_file: u64) -> Result<Board> {
+        let file = File::open(from).map_err(|e| Error(format!("{}: {e}", from.display())))?;
+        let mut z = ZipReader::open(file).map_err(|e| not_one(&e.to_string()))?;
+        // Built beside the boards (names with a dot aren't listed), then moved into place.
+        let tmp = self.board_dir(&format!(".import-{}-{}", std::process::id(), now_ms()));
+        let result = self.import_into(&mut z, &tmp, max_file);
+        let _ = fs::remove_dir_all(&tmp);
         result
     }
 
+    fn import_into(&self, z: &mut ZipReader, tmp: &Path, max_file: u64) -> Result<Board> {
+        let mut boards = vec![(self.unpack_board(z, "", &tmp.join("0"), max_file)?, tmp.join("0"))];
+        for (i, old) in z.sub_boards().into_iter().enumerate() {
+            let dir = tmp.join((i + 1).to_string());
+            let mut b = self.unpack_board(z, &format!("boards/{old}/"), &dir, max_file)?;
+            b.id = old;
+            boards.push((b, dir));
+        }
+        let taken: BTreeSet<String> = self.list()?.into_iter().map(|b| b.name.to_lowercase()).collect();
+        let main = &mut boards[0].0;
+        let name = main.name.clone();
+        let mut n = 2;
+        while taken.contains(&main.name.to_lowercase()) {
+            main.name = format!("{name} ({n})");
+            n += 1;
+        }
+        // New ids, here and in the pins that show the sub-boards.
+        let mut ids: BTreeMap<String, String> = BTreeMap::new();
+        for (b, _) in &boards {
+            let base = slug(&b.name);
+            let mut id = base.clone();
+            let mut n = 2;
+            while self.board_dir(&id).exists() || ids.values().any(|v| *v == id) {
+                id = format!("{base}-{n}");
+                n += 1;
+            }
+            ids.insert(b.id.clone(), id);
+        }
+        boards[0].0.sub_of = None;
+        for (b, dir) in &mut boards {
+            b.id = ids[&b.id].clone();
+            b.sub_of = b.sub_of.take().and_then(|p| ids.get(&p).cloned());
+            for p in &mut b.pins {
+                if let Some(new) = p.board_ref().and_then(|r| ids.get(r)) {
+                    p.url = Some(format!("{BOARD_URL}{new}"));
+                }
+            }
+            write_atomic(&dir.join("board.json"), &serde_json::to_vec_pretty(b)?)?;
+        }
+        // The board itself last: once it's there, everything it shows is.
+        for (b, dir) in boards.iter().rev() {
+            fs::rename(dir, self.board_dir(&b.id))?;
+        }
+        Ok(boards.swap_remove(0).0)
+    }
+
+    /// One board out of the file, its pictures and files put into `dir`.
+    fn unpack_board(&self, z: &mut ZipReader, prefix: &str, dir: &Path, max_file: u64) -> Result<Board> {
+        let mut json = Vec::new();
+        z.read(&format!("{prefix}board.json"), MAX_JSON, &mut json).map_err(|e| not_one(&e.to_string()))?;
+        let mut b: Board = serde_json::from_slice(&json).map_err(|e| not_one(&format!("board.json: {e}")))?;
+        fs::create_dir_all(dir.join("assets"))?;
+        let mut names: BTreeMap<String, Option<String>> = BTreeMap::new();
+        for p in &mut b.pins {
+            let Some(a) = p.asset.clone() else { continue };
+            let safe = !a.is_empty() && !a.starts_with('.') && !a.contains(['/', '\\']);
+            if !names.contains_key(&a) {
+                let got = if safe { self.unpack_asset(z, prefix, dir, &a, max_file)? } else { None };
+                names.insert(a.clone(), got);
+            }
+            // Not in the file: the pin keeps the name, and shows that its picture is missing.
+            match names.get(&a) {
+                Some(Some(n)) => p.asset = Some(n.clone()),
+                _ if !safe => p.asset = None,
+                _ => {}
+            }
+        }
+        b.name = b.name.trim().to_string();
+        if b.name.is_empty() {
+            b.name = "Imported board".into();
+        }
+        b.rev = 1;
+        b.updated = now_ms();
+        b.meta_updated = b.updated;
+        b.ai_share = false;
+        b.trash.clear();
+        b.deleted.clear();
+        b.repair();
+        Ok(b)
+    }
+
     /// One picture or file out of an exported board; the name it has now. `None`: it isn't in there.
-    fn unpack_asset(&self, z: &mut ZipReader, dir: &Path, name: &str, max: u64) -> Result<Option<String>> {
-        let entry = format!("assets/{name}");
+    fn unpack_asset(&self, z: &mut ZipReader, prefix: &str, dir: &Path, name: &str, max: u64) -> Result<Option<String>> {
+        let entry = format!("{prefix}assets/{name}");
         if !z.has(&entry) {
             return Ok(None);
         }
@@ -143,6 +200,10 @@ impl Store {
         fs::rename(&tmp, dir.join("assets").join(&name))?;
         Ok(Some(name))
     }
+}
+
+fn not_one(why: &str) -> Error {
+    Error(format!("this isn't an exported board ({why})"))
 }
 
 // ---------- zip ----------
@@ -342,13 +403,18 @@ impl ZipReader {
             let name = String::from_utf8_lossy(name).replace('\\', "/");
             // Packed again as a folder: "My board/board.json" is found as "board.json".
             let short = match name.split_once('/') {
-                Some((top, rest)) if top != "assets" && (rest == "board.json" || rest.starts_with("assets/")) => rest.to_string(),
+                Some((top, rest)) if top != "assets" && top != "boards" && (rest == "board.json" || rest.starts_with("assets/") || rest.starts_with("boards/")) => rest.to_string(),
                 _ => name,
             };
             entries.insert(short.clone(), Entry { name: short, crc, size, packed, offset, method });
             i += 46 + a + b + c;
         }
         Ok(ZipReader { f: BufReader::new(file), entries })
+    }
+
+    /// The ids of the sub-boards in it.
+    fn sub_boards(&self) -> Vec<String> {
+        self.entries.keys().filter_map(|n| n.strip_prefix("boards/")?.strip_suffix("/board.json")).filter(|id| !id.contains('/') && !id.is_empty()).map(String::from).collect()
     }
 
     fn has(&self, name: &str) -> bool {
@@ -453,6 +519,40 @@ mod tests {
         assert_eq!(twice.name, format!("{} (2)", b.name));
         assert_ne!(twice.id, b.id);
         assert_eq!(s.list().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn sub_boards_come_along_and_linked_boards_do_not() {
+        let (d, s) = store();
+        let main = s.create("House").unwrap().id;
+        let other = s.create("Work").unwrap().id;
+        let sub = crate::ops::make_sub_board(&s, &main, "Kitchen", Some(0.0), Some(0.0), None, "app").unwrap().pin.unwrap().board_ref().unwrap().to_string();
+        let deep = crate::ops::make_sub_board(&s, &sub, "Drawer", None, None, None, "app").unwrap().pin.unwrap().board_ref().unwrap().to_string();
+        let asset = s.import_asset(&deep, "fork.png", PNG).unwrap();
+        s.update(&deep, |b| b.add_pin(NewPin { kind: Some(Kind::Image), asset: Some(asset.clone()), ..Default::default() })).unwrap();
+        s.update(&main, |b| b.add_pin(NewPin { kind: Some(Kind::Link), url: Some(format!("{BOARD_URL}{other}")), ..Default::default() })).unwrap();
+        // A loop is refused, and a removed pin puts the board back into the list.
+        assert!(s.set_sub_of(&main, Some(&deep)).is_err());
+        let sub_of = |s: &Store, id: &str| s.list().unwrap().into_iter().find(|b| b.id == id).unwrap().sub_of;
+        assert_eq!((sub_of(&s, &sub), sub_of(&s, &deep), sub_of(&s, &other)), (Some(main.clone()), Some(sub.clone()), None));
+
+        let f = d.path().join("house.recolo");
+        s.export(&main, &f).unwrap();
+        let got = s.import(&f, u64::MAX).unwrap();
+        assert_eq!((got.name.as_str(), s.list().unwrap().len()), ("House (2)", 7));
+        let refs: Vec<&str> = got.pins.iter().filter_map(|p| p.board_ref()).collect();
+        assert_eq!(refs[1], other, "a linked board stays the same one");
+        let k = s.load(refs[0]).unwrap();
+        assert_ne!(k.id, sub);
+        assert_eq!((k.name.as_str(), k.sub_of.as_deref()), ("Kitchen", Some(got.id.as_str())));
+        let dr = s.load(k.pins[0].board_ref().unwrap()).unwrap();
+        assert!(dr.id != deep && dr.sub_of.as_ref() == Some(&k.id) && s.asset_path(&dr.id, &asset).is_some());
+
+        let p = s.peek(&main).unwrap();
+        assert_eq!((p.pins, p.items.len(), p.name.as_str()), (2, 2, "House"));
+        let pin = s.load(&main).unwrap().pins[0].id.clone();
+        s.update(&main, |b| b.trash_pins(&[pin], "app")).unwrap();
+        assert_eq!(sub_of(&s, &sub), None);
     }
 
     #[test]

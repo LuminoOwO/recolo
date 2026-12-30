@@ -2,7 +2,7 @@
 // (`npm run dev`) with a sample board. Simplified; the real rules live in recolo-core.
 
 import type { Board, Edge, NewPin, Pin, PinPatch, Removed } from "./types";
-import { FOLDED_H, FOLDED_W, FOLDER_BAR, FOLDER_H } from "./types";
+import { boardRef, BOARD_URL, FOLDED_H, FOLDED_W, FOLDER_BAR, FOLDER_H } from "./types";
 
 const now = () => Date.now();
 let boards: Board[] = [];
@@ -98,7 +98,7 @@ export async function mock(cmd: string, a: Record<string, any>): Promise<unknown
   switch (cmd) {
     case "list_boards":
       board("project-ideas");
-      return boards.map((b) => ({ id: b.id, name: b.name, pins: b.pins.filter((p) => !p.inbox).length, inbox: b.pins.filter((p) => p.inbox).length, updated: b.updated, default: b.id === "project-ideas", ai_share: !!b.ai_share }));
+      return boards.map((b) => ({ id: b.id, name: b.name, pins: b.pins.filter((p) => !p.inbox).length, inbox: b.pins.filter((p) => p.inbox).length, updated: b.updated, default: b.id === "project-ideas", ai_share: !!b.ai_share, sub_of: boards.find((x) => x.id === b.sub_of)?.pins.some((p) => boardRef(p) === b.id) ? b.sub_of : undefined }));
     case "open_board": {
       board("project-ideas");
       const b = boards.find((x) => x.id === a.board || x.name === a.board) ?? boards[0];
@@ -111,6 +111,23 @@ export async function mock(cmd: string, a: Record<string, any>): Promise<unknown
       boards.push(b);
       return clone(b);
     }
+    case "make_sub_board": {
+      const b = board(a.board);
+      const made = (await mock("create_board", { name: a.name })) as Board;
+      board(made.id).sub_of = b.id;
+      const p = addPin(b, { kind: "link", url: BOARD_URL + made.id, x: a.x, y: a.y, parent: a.parent ?? undefined } as NewPin);
+      return save(b, p.id);
+    }
+    case "peek_boards":
+      return (a.ids as string[]).flatMap((id) => {
+        const b = boards.find((x) => x.id === id);
+        if (!b) return [];
+        const pins = b.pins.filter((p) => !p.inbox && !b.pins.some((f) => f.folded && kids(b, f.id).includes(p)));
+        pins.sort((p, q) => Number(p.kind !== "folder" || !!p.folded) - Number(q.kind !== "folder" || !!q.folded));
+        const at = (i: string) => pins.findIndex((p) => p.id === i);
+        return [{ id, name: b.name, sub_of: b.sub_of, pins: b.pins.filter((p) => !p.inbox).length, items: pins.map((p) => ({ kind: p.kind, x: p.x, y: p.y, w: p.folded ? FOLDED_W : p.w, h: p.kind === "folder" ? (p.folded ? FOLDED_H : p.h ?? FOLDER_H) : p.kind === "image" ? 200 : 110, color: p.color, asset: p.asset, folded: p.folded })), lines: b.edges.map((e) => [at(e.from), at(e.to)]).filter(([x, y]) => x >= 0 && y >= 0) }];
+      });
+    case "set_sub_of": { const b = board(a.board); b.sub_of = a.parent ?? undefined; return save(b).board; }
     case "import_board": {
       let b: Board;
       try { b = JSON.parse(a.json); } catch { throw "this isn't an exported board (not a zip file)"; }

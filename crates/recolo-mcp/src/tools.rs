@@ -66,7 +66,7 @@ fn list_all() -> Vec<Value> {
         tool(
             "get_board",
             "Read a board",
-            "Everything on a board: pins (id, kind, title, text, url, path, folder, folded, position) and lines.",
+            "Everything on a board: pins (id, kind, title, text, url, path, folder, folded, position) and lines. A link to recolo://board/<id> shows another board; read it with board: <id>.",
             json!({}),
             &[],
             true,
@@ -221,9 +221,10 @@ fn board_json(b: &Board) -> Value {
 // A board must be shared with AI (Board::ai_share, off by default). On a shared board each pin is open,
 // read-only or hidden (AiRule, folders pass it on); hidden pins don't exist for these tools.
 
-fn not_shared(b: &Board, named: bool) -> String {
-    if named {
-        format!("The board '{}' isn't shared with AI assistants. The user can share it in Recolo (Boards panel, \"Share with AI\").", b.name)
+/// `named`: what the board was asked for as (its real name isn't given away).
+fn not_shared(named: Option<&str>) -> String {
+    if let Some(named) = named {
+        format!("The board '{}' isn't shared with AI assistants. The user can share it in Recolo (Boards panel, \"Share with AI\").", named)
     } else {
         "The user's default board isn't shared with AI assistants. Use list_boards for the shared ones, or ask the user to share a board in Recolo (Boards panel, \"Share with AI\").".into()
     }
@@ -241,8 +242,37 @@ fn shared(store: &Store, r: Option<&str>) -> Result<String, String> {
     if b.ai_share {
         Ok(id)
     } else {
-        Err(not_shared(&b, r.is_some()))
+        Err(not_shared(r))
     }
+}
+
+/// The board as AI sees it: hidden pins left out, and pins that show another board name it only if
+/// that one is shared too (its id says its name, so that goes as well).
+fn view(store: &Store, b: &Board) -> Board {
+    let mut b = b.ai_view();
+    for p in &mut b.pins {
+        if let Some(id) = p.board_ref().map(String::from) {
+            match store.load(&id).ok().filter(|o| o.ai_share) {
+                Some(o) if p.title.is_empty() => p.title = o.name,
+                Some(_) => {}
+                None => {
+                    p.url = None;
+                    if p.title.is_empty() {
+                        p.title = NOT_SHARED_BOARD.into();
+                    }
+                }
+            }
+        }
+    }
+    b
+}
+
+const NOT_SHARED_BOARD: &str = "(a board that isn't shared with AI)";
+
+/// `pin_json` of a pin just changed, seen the same way.
+fn pin_view(store: &Store, b: &Board, id: &str) -> Value {
+    let v = view(store, b);
+    v.pin(id).map(|p| pin_json(&v, p)).unwrap_or(Value::Null)
 }
 
 /// A pin by id or title, as AI sees the board (hidden pins aren't found).
@@ -284,13 +314,18 @@ pub fn call_as(store: &Store, name: &str, a: &Value, local_files: bool) -> Resul
     match name {
         "list_boards" => {
             let boards: Vec<_> = store.list().map_err(e)?.into_iter().filter(|b| b.ai_share).collect();
+            let known: std::collections::HashSet<String> = boards.iter().map(|b: &recolo_core::BoardSummary| b.id.clone()).collect();
+            let boards: Vec<_> = boards.into_iter().map(|mut b| {
+                b.sub_of = b.sub_of.filter(|p| known.contains(p));
+                b
+            }).collect();
             let mut v = json!({"boards": boards});
             if boards.is_empty() {
                 v["note"] = json!("No boards are shared with AI assistants yet. The user can share boards in Recolo (Boards panel, \"Share with AI\"), or you can make a new one with create_board.");
             }
             Ok(v)
         }
-        "get_board" => Ok(board_json(&store.load(&board()?).map_err(e)?.ai_view())),
+        "get_board" => Ok(board_json(&view(store, &store.load(&board()?).map_err(e)?))),
         "search_pins" => {
             if let Some(r) = arg(a, "board") {
                 shared(store, Some(r))?;
@@ -301,8 +336,9 @@ pub fn call_as(store: &Store, name: &str, a: &Value, local_files: bool) -> Resul
             let found: Vec<_> = found
                 .into_iter()
                 .filter(|f| {
-                    let b = boards.entry(f.board.clone()).or_insert_with(|| store.load(&f.board).ok().filter(|b| b.ai_share));
-                    b.as_ref().is_some_and(|b| b.ai_rule(&f.pin.id) != AiRule::Hidden)
+                    let b = boards.entry(f.board.clone()).or_insert_with(|| store.load(&f.board).ok().filter(|b| b.ai_share).map(|b| view(store, &b)));
+                    // A board pin was found by its address: that names the board.
+                    b.as_ref().and_then(|b| b.pin(&f.pin.id)).is_some_and(|p| p.board_ref().is_some() || f.pin.board_ref().is_none())
                 })
                 .collect();
             Ok(json!({"found": found.iter().map(|f| {
@@ -315,7 +351,7 @@ pub fn call_as(store: &Store, name: &str, a: &Value, local_files: bool) -> Resul
         "get_picture" => {
             let id = board()?;
             // Through ai_view: a hidden pin doesn't exist here, so its picture can't be asked for either.
-            let b = store.load(&id).map_err(e)?.ai_view();
+            let b = view(store, &store.load(&id).map_err(e)?);
             let r = req(a, "pin")?;
             let p = match b.pins.iter().find(|p| p.asset.as_deref() == Some(r)) {
                 Some(p) => p,
@@ -381,7 +417,7 @@ pub fn call_as(store: &Store, name: &str, a: &Value, local_files: bool) -> Resul
                     b.add_pin(new)
                 })
                 .map_err(e)?;
-            let mut v = pin_json(&b, &p);
+            let mut v = pin_view(store, &b, &p.id);
             v["note"] = json!(if p.inbox {
                 "Waiting in the board's 'From Claude' tray for the user to place."
             } else if b.in_tray(&p.id) {
@@ -415,7 +451,7 @@ pub fn call_as(store: &Store, name: &str, a: &Value, local_files: bool) -> Resul
                 let id = find_writable(b, &pin)?;
                 b.update_pin(&id, patch)
             }).map_err(e)?;
-            Ok(pin_json(&b.ai_view(), &p))
+            Ok(pin_view(store, &b, &p.id))
         }
         "move_pin" => {
             let pin = req(a, "pin")?.to_string();
@@ -437,7 +473,7 @@ pub fn call_as(store: &Store, name: &str, a: &Value, local_files: bool) -> Resul
                 }
                 Ok(b.pin(&id).cloned().expect("pin"))
             }).map_err(e)?;
-            Ok(pin_json(&b.ai_view(), &p))
+            Ok(pin_view(store, &b, &p.id))
         }
         "connect" => {
             let (from, to) = (req(a, "from")?.to_string(), req(a, "to")?.to_string());
@@ -470,7 +506,7 @@ pub fn call_as(store: &Store, name: &str, a: &Value, local_files: bool) -> Resul
                 let ids = pins.iter().map(|r| find_writable(b, r)).collect::<recolo_core::Result<Vec<_>>>()?;
                 b.make_folder(&name, &ids, Some("claude".into()))
             }).map_err(e)?;
-            Ok(pin_json(&b.ai_view(), &f))
+            Ok(pin_view(store, &b, &f.id))
         }
         "fold" => {
             let folder = req(a, "folder")?.to_string();
@@ -479,7 +515,7 @@ pub fn call_as(store: &Store, name: &str, a: &Value, local_files: bool) -> Resul
                 let id = find_writable(b, &folder)?;
                 b.set_folded(&id, folded)
             }).map_err(e)?;
-            Ok(pin_json(&b.ai_view(), &f))
+            Ok(pin_view(store, &b, &f.id))
         }
         "create_board" => {
             // A board Claude makes is shared with AI from the start (the user can turn it off).
@@ -517,6 +553,33 @@ mod tests {
         let (fp, np) = (b.pin(&fid).unwrap().clone(), b.pin(&nid).unwrap().clone());
         assert!(!b.in_tray(&nid));
         assert!(np.x >= fp.x && np.y >= fp.y && np.x < fp.x + fp.w && np.y < fp.y + fp.h.unwrap(), "inside the placed folder: {np:?} in {fp:?}");
+    }
+
+    #[test]
+    fn a_pin_of_a_private_board_does_not_name_it() {
+        let d = tempfile::tempdir().unwrap();
+        let st = shared_store(&d);
+        let main = st.resolve(None).unwrap();
+        let pin = recolo_core::ops::make_sub_board(&st, &main, "Surprise party", None, None, None, "app").unwrap().pin.unwrap();
+        let sub = pin.board_ref().unwrap().to_string();
+        let all = |st: &Store| {
+            let mut s = String::new();
+            for (t, a) in [("list_boards", json!({})), ("get_board", json!({})), ("search_pins", json!({"query": "surprise"})), ("search_pins", json!({"query": "board"})), ("move_pin", json!({"pin": pin.id, "x": 5})), ("update_pin", json!({"pin": pin.id, "color": "red"}))] {
+                s += &call(st, t, &a).map(|v| v.to_string()).unwrap_or_else(|e| e);
+            }
+            for a in ["surp", "surprise-party"] {
+                s += &call(st, "get_board", &json!({"board": a})).unwrap_err().replace(a, "");
+            }
+            s.to_lowercase()
+        };
+        assert!(!all(&st).contains("surprise"), "{}", all(&st));
+        st.update(&sub, |b| { b.set_ai_share(true); Ok(()) }).unwrap();
+        let v = call(&st, "get_board", &json!({})).unwrap().to_string();
+        assert!(v.contains("Surprise party") && v.contains(&format!("recolo://board/{sub}")), "{v}");
+        assert!(call(&st, "list_boards", &json!({})).unwrap().to_string().contains("sub_of"));
+        // The other way round: the sub-board is shared, the board around it isn't.
+        st.update(&main, |b| { b.set_ai_share(false); Ok(()) }).unwrap();
+        assert!(!call(&st, "list_boards", &json!({})).unwrap().to_string().contains(&main));
     }
 
     #[test]

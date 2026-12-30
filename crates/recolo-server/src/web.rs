@@ -885,7 +885,11 @@ impl Server {
                         }
                         self.boards_changed();
                     }
-                    "list_boards" | "open_board" => {}
+                    "list_boards" | "open_board" | "peek_boards" | "search" => {}
+                    "make_sub_board" | "set_sub_of" => {
+                        self.changed(arg("board"));
+                        self.boards_changed();
+                    }
                     _ => {
                         if let Some(b) = args.get("board").and_then(Value::as_str) {
                             self.changed(b);
