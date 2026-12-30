@@ -4,6 +4,13 @@ Versions: a release with bug fixes only raises the last number (0.2.0 → 0.2.1)
 bigger changes raise the middle one (0.2.x → 0.3.0). Each version's section here becomes the
 text of its GitHub release.
 
+## [0.11.0] - 2026-12-30
+
+### Added
+- **Your own keyboard shortcuts:** Settings → Shortcuts. Every command can get more keys, other keys or none.
+  If a key is taken already, Recolo says by what and offers to move it. Tooltips, menus and the F1 list show
+  the keys you chose. They are kept per device.
+
 ## [0.10.0] - 2026-12-30
 
 ### Added

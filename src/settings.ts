@@ -4,6 +4,7 @@
 import { api, onServer, onSyncStatus, serverDevice, serverLogout, type CacheInfo, type Settings, type SyncStatus } from "./api";
 import { esc, h, toast } from "./ui";
 import { GRID_SIZES, loadGrid, saveGrid } from "./grid";
+import { COMMANDS, addKey, anyChanged, commandFor, isChanged, isReserved, keysOf, pressed, removeKey, resetKeys, showKey } from "./keys";
 
 const size = (b: number) => (b >= 1024 ** 3 ? `${(b / 1024 ** 3).toFixed(1)} GB` : `${Math.round(b / 1024 ** 2)} MB`);
 
@@ -177,7 +178,14 @@ function addTabs(win: HTMLElement, first = lastTab) {
       f.hidden = !on;
       if (!on) continue;
       found++;
-      if (words.length) f.querySelectorAll<HTMLElement>(".field-row, .field-row-stacked").forEach((row) => row.classList.toggle("set-hit", hit(row.textContent ?? "")));
+      const rows = [...f.querySelectorAll<HTMLElement>(".field-row, .field-row-stacked")];
+      const hits = words.length ? rows.filter((row) => hit(row.textContent ?? "")) : [];
+      // Long lists (data-rows) show only the lines that match; elsewhere those are marked.
+      const list = f.dataset.rows !== undefined;
+      rows.forEach((row) => {
+        if (list) row.hidden = hits.length > 0 && !hits.includes(row);
+        else row.classList.toggle("set-hit", hits.includes(row));
+      });
     }
     none.hidden = found > 0;
     tabs.forEach((t, i) => {
@@ -214,6 +222,83 @@ function addTabs(win: HTMLElement, first = lastTab) {
   show(first);
 }
 
+/** "Shortcuts": every command with its keys (this device; takes effect right away). Phones have none. */
+function keysFieldset(): string {
+  if (matchMedia("(max-width: 560px) and (pointer: coarse)").matches) return "";
+  return `<fieldset data-tab="Shortcuts" data-find="keyboard keys hotkeys" data-rows>
+        <legend>Keyboard shortcuts</legend>
+        <p class="set-hint">Press + to give a command another key, × to take one away. Arrow keys, Tab, Esc, Space and
+          copy / cut / paste always stay the same.</p>
+        <div id="s-keys"></div>
+        <div class="set-cache"><span></span><button id="s-keys-reset">Reset all shortcuts</button></div>
+      </fieldset>`;
+}
+function bindKeys(win: HTMLElement): () => void {
+  const box = win.querySelector<HTMLElement>("#s-keys");
+  if (!box) return () => {};
+  const all = win.querySelector<HTMLButtonElement>("#s-keys-reset")!;
+  // Waiting for a key for this command; `clash`: the key pressed belongs to another one.
+  let wait = "", clash = "", note = "";
+  const render = (focus = "") => {
+    box.innerHTML = COMMANDS.map((c) => {
+      const keys = keysOf(c.id).map((k) => `<span class="key"><kbd>${esc(showKey(k))}</kbd><button data-del="${esc(k)}" aria-label="Take ${esc(showKey(k))} away from ${esc(c.what)}">×</button></span>`).join("");
+      const other = clash ? commandFor(clash) : undefined;
+      const right = wait !== c.id
+        ? `${keys}<button data-add aria-label="Add a key: ${esc(c.what)}" title="Add a key">+</button>${isChanged(c.id) ? `<button data-reset title="Back to the usual keys">Reset</button>` : ""}`
+        : other
+          ? `<span class="key-ask"><kbd>${esc(showKey(clash))}</kbd> is taken: ${esc(other.what.split(/[:(]/)[0].trim())}.</span><button data-take>Use it here</button><button data-stop>Cancel</button>`
+          : `<span class="key-ask" role="status">${note ? `${esc(note)} ` : ""}Press the new keys…</span><button data-stop>Cancel</button>`;
+      return `<div class="field-row key-row" data-cmd="${c.id}"><span class="key-what">${esc(c.what)}</span><span class="key-keys">${right}</span></div>`;
+    }).join("");
+    all.disabled = !anyChanged();
+    win.querySelector("#s-find")?.dispatchEvent(new Event("input")); // keeps a search filtered
+    if (focus) box.querySelector<HTMLElement>(focus)?.focus();
+  };
+  const stop = () => {
+    const id = wait;
+    wait = clash = note = "";
+    render(`[data-cmd="${id}"] [data-add]`);
+  };
+  box.addEventListener("click", (e) => {
+    const b = (e.target as Element).closest("button"), id = b?.closest<HTMLElement>("[data-cmd]")?.dataset.cmd;
+    if (!b || !id) return;
+    if (b.dataset.del !== undefined) removeKey(id, b.dataset.del);
+    else if (b.dataset.reset !== undefined) resetKeys(id);
+    else if (b.dataset.take !== undefined) {
+      addKey(id, clash);
+      return stop();
+    } else if (b.dataset.stop !== undefined) return stop();
+    else (wait = id), (clash = note = "");
+    if (b.dataset.add === undefined) wait = clash = note = "";
+    render(`[data-cmd="${id}"] [data-${wait ? "stop" : "add"}]`);
+  });
+  all.addEventListener("click", () => {
+    resetKeys();
+    wait = clash = note = "";
+    render();
+  });
+  // Before everything else, so the pressed keys do nothing but land here.
+  const grab = (e: KeyboardEvent) => {
+    if (!wait || clash || !win.isConnected) return;
+    const key = pressed(e);
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (!key) return;
+    if (key === "Escape") return stop();
+    if (isReserved(key)) note = `${showKey(key)} can't be changed.`;
+    else if (keysOf(wait).includes(key)) return stop();
+    else if (commandFor(key)) clash = key;
+    else {
+      addKey(wait, key);
+      return stop();
+    }
+    render(`[data-cmd="${wait}"] [data-${clash ? "take" : "stop"}]`);
+  };
+  addEventListener("keydown", grab, true);
+  render();
+  return () => removeEventListener("keydown", grab, true);
+}
+
 /** As the web page of recolo-server: who is logged in, and logging out. */
 function serverSettings() {
   const shade = h("div", { class: "shade" });
@@ -223,6 +308,7 @@ function serverSettings() {
       <div class="title-bar-controls"><button aria-label="Close" data-x></button></div></div>
     <div class="window-body has-space">
       ${gridFieldset()}
+      ${keysFieldset()}
       <fieldset data-tab="Server" data-find="account apps download android token">
         <legend>Recolo on your server</legend>
         <p>This browser is logged in${serverDevice ? ` with the token <b>${esc(serverDevice)}</b>` : ""}. Your boards are kept on the
@@ -240,12 +326,14 @@ function serverSettings() {
       <section class="dlg-buttons"><button class="default" data-x>Close</button></section>
     </div>`;
   const close = () => {
+    unbind();
     shade.remove();
     win.remove();
   };
   win.querySelectorAll("[data-x]").forEach((b) => b.addEventListener("click", close));
   bindGrid(win);
   addTabs(win);
+  const unbind = bindKeys(win);
   win.querySelector("#s-logout")!.addEventListener("click", async () => {
     await serverLogout();
     location.reload();
@@ -279,6 +367,7 @@ export async function openSettings(onSaved: (s: Settings) => void, tab?: string)
       <div class="title-bar-controls"><button aria-label="Close" data-x></button></div></div>
     <div class="window-body has-space">
       ${gridFieldset()}
+      ${keysFieldset()}
       <fieldset data-tab="Sync" data-find="token address connect devices">
         <legend>Sync with your server</legend>
         <div id="s-sync"></div>
@@ -329,6 +418,7 @@ export async function openSettings(onSaved: (s: Settings) => void, tab?: string)
   const unwatch = syncSection($("s-sync"), syncSt);
   bindGrid(win);
   addTabs(win, tab);
+  const unbind = bindKeys(win);
   const usage = (i: CacheInfo) =>
     ($("s-usage").textContent = `${i.files} converted video${i.files === 1 ? "" : "s"}, ${size(i.bytes)} in ${i.cache_dir}`);
   usage(info);
@@ -354,6 +444,7 @@ export async function openSettings(onSaved: (s: Settings) => void, tab?: string)
 
   const close = () => {
     unwatch();
+    unbind();
     shade.remove();
     win.remove();
   };

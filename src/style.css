@@ -502,6 +502,16 @@ html[data-strings="hidden"] #strings, html[data-strings="hidden"] #strings-live.
 #s-panel { flex: 1; min-height: 0; overflow: auto; padding: 10px; margin-bottom: 8px; }
 #s-panel fieldset[hidden] { display: none; }
 #settings .set-hit { background: rgba(255, 214, 64, 0.35); box-shadow: 0 0 0 3px rgba(255, 214, 64, 0.35); border-radius: 2px; }
+#settings .key-row { justify-content: space-between; padding: 4px 2px; border-bottom: 1px solid rgba(128, 140, 155, 0.25); margin: 0; }
+#settings .key-row[hidden] { display: none; }
+.key-row .key-what { flex: 1 1 200px; }
+.key-row .key-keys { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 5px; }
+.key-row .key { display: inline-flex; align-items: center; }
+#settings .key-row button { min-width: 0; min-height: 20px; padding: 0 7px; font-size: 11px; }
+#settings .key-row .key button { padding: 0 4px; border: 0; background: none; box-shadow: none; opacity: 0.55; }
+#settings .key-row .key button:hover, #settings .key-row .key button:focus-visible { opacity: 1; color: #b3261e; }
+:root[data-theme="dark"] #settings .key-row .key button:hover { color: #ff9a8f; }
+.keys-change { margin: 8px 0 0; font-size: 11px; opacity: 0.75; }
 #settings .set-none { opacity: 0.7; text-align: center; margin: 24px 0; }
 #settings .dlg-buttons { flex: none; }
 #settings .set-ff { margin: 4px 0 8px 22px; font-size: 11px; }
@@ -566,8 +576,8 @@ input[type="checkbox"]:checked + label::after { top: 1px; }
 .keys { width: 100%; border: 0; border-collapse: collapse; background: none; table-layout: auto; white-space: normal; font-size: 12px; margin: 2px 0 4px; color: inherit; }
 .keys tr > td { height: auto; border: 0; padding: 3px 14px 3px 0; vertical-align: top; white-space: normal; overflow: visible; }
 .keys td:first-child { white-space: nowrap; }
-.keys kbd { font: 11px "Segoe UI", "Noto Sans", sans-serif; padding: 1px 5px; border: 1px solid rgba(0, 0, 0, 0.3); border-bottom-width: 2px; border-radius: 3px; background: rgba(255, 255, 255, 0.6); }
-:root[data-theme="dark"] .keys kbd { background: rgba(255, 255, 255, 0.08); border-color: rgba(255, 255, 255, 0.3); }
+.keys kbd, .key-row kbd { font: 11px "Segoe UI", "Noto Sans", sans-serif; padding: 1px 5px; border: 1px solid rgba(0, 0, 0, 0.3); border-bottom-width: 2px; border-radius: 3px; background: rgba(255, 255, 255, 0.6); }
+:root[data-theme="dark"] .keys kbd, :root[data-theme="dark"] .key-row kbd { background: rgba(255, 255, 255, 0.08); border-color: rgba(255, 255, 255, 0.3); }
 .pb-menu .mi-custom { padding-left: 6px; gap: 14px; }
 
 /* 7.css pulses every focused button forever; on Windows 7 only a dialog's default button did that. */

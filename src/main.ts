@@ -5,6 +5,7 @@ import { api, assetUrlNow, init, inTauri, isVideoPath, onBoardChanged, onFileDro
 import { freeze, isAnimated, isGifSrc, isPaused, setPaused, unfreeze } from "./gif";
 import { smartSnap, SNAP_PX, type Guide } from "./snap";
 import { loadGrid, saveGrid } from "./grid";
+import { COMMANDS, FIXED, commandOf, keyHint, keysOf, showKey } from "./keys";
 import { openSettings, syncLine, watchSync } from "./settings";
 import type { Board, BoardSummary, Edge, Found, Kind, Pin, Shared } from "./types";
 import { COLORS, FOLDED_H, FOLDED_W, FOLDER_H } from "./types";
@@ -48,39 +49,39 @@ app.innerHTML = `
   <div id="marquee" hidden></div>
 </div>
 <div class="hud hud-tl">
-  <button id="b-boards" title="Switch boards">${icons.boards}<span>Boards</span></button>
+  <button id="b-boards" data-key="boards" data-title="Switch boards%">${icons.boards}<span>Boards</span></button>
   <h1 id="board-name" title="Click to rename"></h1>
-  <button id="b-search" title="Search all boards (Ctrl+F)" aria-label="Search all boards">${icons.search}</button>
+  <button id="b-search" data-key="search" data-title="Search all boards%" aria-label="Search all boards">${icons.search}</button>
 </div>
 <div class="hud hud-tr">
-  <button id="b-note" title="New note (N)">${icons.note}<span>Note</span></button>
-  <button id="b-link" title="Pin a web link">${icons.link}<span>Link</span></button>
-  <button id="b-image" title="Pin a picture">${icons.image}<span>Picture</span></button>
+  <button id="b-note" data-key="note" data-title="New note%">${icons.note}<span>Note</span></button>
+  <button id="b-link" data-key="link" data-title="Pin a web link%">${icons.link}<span>Link</span></button>
+  <button id="b-image" data-key="picture" data-title="Pin a picture%">${icons.image}<span>Picture</span></button>
   <button id="b-path" title="Pin a file or folder on this computer">${icons.file}<span>File</span></button>
   <button id="b-folder" title="New folder (around the selected pins)">${icons.newFolder}<span>Folder</span></button>
-  <button id="b-connect" title="Connect two pins with string" aria-pressed="false">${icons.string}<span>String</span></button>
+  <button id="b-connect" data-key="string" data-title="Connect two pins with string%" aria-pressed="false">${icons.string}<span>String</span></button>
   <button id="b-tray" title="Pins Claude added, waiting for a spot" hidden>${icons.claude}<span>From Claude</span><b id="tray-count"></b></button>
-  <button id="b-keys" title="Keyboard shortcuts (F1)" aria-label="Keyboard shortcuts">?</button>
-  <button id="b-theme" title="Light / dark"></button>
+  <button id="b-keys" data-key="keys" data-title="Keyboard shortcuts%" aria-label="Keyboard shortcuts">?</button>
+  <button id="b-theme" data-key="theme" data-title="Light / dark%"></button>
   <button id="b-settings" title="Settings" aria-label="Settings">${icons.gear}</button>
 </div>
 <div class="hud hud-br">
   <span class="seg" role="group" aria-label="Strings">
-    <button data-sm="top" title="Strings on top of the pins (L)" aria-label="Strings on top">${icons.stringsTop}</button>
-    <button data-sm="behind" title="Strings behind the pins (L)" aria-label="Strings behind">${icons.stringsBehind}</button>
-    <button data-sm="hidden" title="Hide strings (L)" aria-label="Hide strings">${icons.stringsHidden}</button>
+    <button data-sm="top" data-key="strings" data-title="Strings on top of the pins%" aria-label="Strings on top">${icons.stringsTop}</button>
+    <button data-sm="behind" data-key="strings" data-title="Strings behind the pins%" aria-label="Strings behind">${icons.stringsBehind}</button>
+    <button data-sm="hidden" data-key="strings" data-title="Hide strings%" aria-label="Hide strings">${icons.stringsHidden}</button>
   </span>
   <button id="b-undo" class="touch-only" title="Undo (Ctrl+Z)" aria-label="Undo" disabled>${icons.undo}</button>
   <button id="b-redo" class="touch-only" title="Redo (Ctrl+Y)" aria-label="Redo" disabled>${icons.redo}</button>
-  <button id="b-grid" title="Grid: lines and snapping (Ctrl+')" aria-label="Grid" aria-pressed="false">${icons.grid}</button>
+  <button id="b-grid" data-key="grid" data-title="Grid: lines and snapping%" aria-label="Grid" aria-pressed="false">${icons.grid}</button>
   <button id="z-out" title="Zoom out" aria-label="Zoom out">−</button>
   <button id="z-level" title="100%">100%</button>
   <button id="z-in" title="Zoom in" aria-label="Zoom in">+</button>
-  <button id="z-fit" title="Show everything" aria-label="Show everything">${icons.fit}</button>
+  <button id="z-fit" data-key="fit" data-title="Show everything%" aria-label="Show everything">${icons.fit}</button>
 </div>
 <div class="hud hud-tools" role="group" aria-label="Board tools"></div>
-<div id="trash" role="button" tabindex="0" aria-label="Trash" title="Trash (T): drag pins here to remove them; click to put them back"><span class="bin"></span><span class="bin-label">Trash</span></div>
-<div id="empty" class="hud" hidden><div><b>An empty board</b>Press <b style="display:inline;font-size:inherit">N</b> for a note, paste a link or picture, drop files here, or right-click the cork.</div></div>
+<div id="trash" role="button" tabindex="0" aria-label="Trash" data-key="trash" data-title="Trash%: drag pins here to remove them; click to put them back"><span class="bin"></span><span class="bin-label">Trash</span></div>
+<div id="empty" class="hud" hidden><div><b>An empty board</b><span id="empty-key"></span>aste a link or picture, drop files here, or right-click the cork.</div></div>
 <div id="drop-hint" hidden><div>Drop to pin here</div></div>
 <input id="file-image" type="file" accept="image/*" multiple hidden />
 <input id="file-any" type="file" multiple hidden />
@@ -1244,9 +1245,10 @@ function updateTrash() {
   const trash = S.board?.trash ?? [];
   const last = trash[trash.length - 1];
   const el = $("trash");
-  el.title = trash.length
-    ? `Trash (T): ${trash.length} removal${trash.length === 1 ? "" : "s"}, click to put them back; drag pins here to remove them`
-    : "Trash (T): empty; drag pins here to remove them";
+  el.dataset.title = trash.length
+    ? `Trash%: ${trash.length} removal${trash.length === 1 ? "" : "s"}, click to put them back; drag pins here to remove them`
+    : "Trash%: empty; drag pins here to remove them";
+  keyTitles();
   el.classList.toggle("full", !!last);
   el.dataset.kind = last?.pins[0]?.kind ?? "";
   const key = last ? `${S.board!.id}/${last.id}` : "";
@@ -1392,9 +1394,9 @@ function pinMenu(id: string, x: number, y: number) {
   const b = S.board!.id;
   const swatches = `<span class="mi-icon"></span><span class="swatches">${COLORS.map((c) => `<button class="sw c-${c}" data-c="${c}" title="${c}" aria-label="${c}"></button>`).join("")}</span>`;
   const items = [
-    p.kind === "note" ? { label: "Edit text", icon: icons.note, hint: "Enter", run: () => editNote(id) } : null,
+    p.kind === "note" ? { label: "Edit text", icon: icons.note, hint: keyHint("open"), run: () => editNote(id) } : null,
     p.kind === "link" ? { label: "Open link", icon: icons.link, run: () => openPin(id) } : null,
-    p.kind === "image" ? { label: "View", icon: icons.image, hint: "Enter", run: () => viewPicture(id) } : null,
+    p.kind === "image" ? { label: "View", icon: icons.image, hint: keyHint("open"), run: () => viewPicture(id) } : null,
     (p.kind === "file" || p.kind === "dir" || p.kind === "image") && !(platform === "android" && p.asset)
       ? { label: p.kind === "image" ? "Open in default app" : "Open", icon: p.kind === "dir" ? icons.dir : icons.file, run: () => openExternal(id) }
       : null,
@@ -1402,23 +1404,23 @@ function pinMenu(id: string, x: number, y: number) {
       ? { label: "Open containing folder", icon: icons.dir, run: () => api.revealPin(b, id).catch((e) => toast(String(e), "error")) }
       : null,
     p.kind === "folder" ? { label: p.folded ? "Unfold" : "Fold", icon: icons.dir, run: () => run(() => api.fold(b, id, !p.folded)) } : null,
-    { label: "Edit…", hint: "F2", run: () => editPin(id) },
-    p.kind !== "folder" ? { label: S.selected.size > 1 ? "Duplicate pins" : "Duplicate", hint: "Ctrl+D", run: duplicate } : null,
+    { label: "Edit…", hint: keyHint("edit"), run: () => editPin(id) },
+    p.kind !== "folder" ? { label: S.selected.size > 1 ? "Duplicate pins" : "Duplicate", hint: keyHint("duplicate"), run: duplicate } : null,
     { label: "Copy as text", hint: "Ctrl+C", run: copySelected },
-    canSave(p) ? { label: platform === "android" ? "Save to Downloads" : "Save a copy…", hint: "Ctrl+S", run: () => saveCopy(id) } : null,
+    canSave(p) ? { label: platform === "android" ? "Save to Downloads" : "Save a copy…", hint: keyHint("save"), run: () => saveCopy(id) } : null,
     { label: "String to…", icon: icons.string, run: () => startConnect(id) },
     (() => {
       const n = S.board!.edges.filter((e) => e.from === id || e.to === id).length;
       return n ? { label: n === 1 ? "Cut its string" : `Cut its ${n} strings`, run: () => cutStrings(id) } : null;
     })(),
     p.parent ? { label: "Take out of folder", run: () => run(() => api.setParent(b, id, null)) } : null,
-    S.selected.size > 1 ? { label: `Folder around ${S.selected.size} pins…`, icon: icons.newFolder, hint: "Ctrl+G", run: newFolder } : null,
+    S.selected.size > 1 ? { label: `Folder around ${S.selected.size} pins…`, icon: icons.newFolder, hint: keyHint("folder"), run: newFolder } : null,
     { divider: true },
     ...aiItems(id),
     { divider: true },
     { html: swatches },
     { divider: true },
-    { label: S.selected.size > 1 ? `Remove ${S.selected.size} pins` : "Remove", hint: "Del", run: removeSelected },
+    { label: S.selected.size > 1 ? `Remove ${S.selected.size} pins` : "Remove", hint: keyHint("remove"), run: removeSelected },
   ].filter(Boolean) as any[];
   const ul = menu(x, y, items);
   ul.querySelectorAll<HTMLButtonElement>(".sw").forEach((s) =>
@@ -1668,7 +1670,7 @@ async function takeShared() {
 function planeMenu(x: number, y: number) {
   const at = toWorld(x, y);
   menu(x, y, [
-    { label: "Note here", icon: icons.note, hint: "N", run: () => addNote(at) },
+    { label: "Note here", icon: icons.note, hint: keyHint("note"), run: () => addNote(at) },
     { label: "Link here…", icon: icons.link, run: () => addLink(at) },
     { label: "Picture…", icon: icons.image, run: () => pickImages(at) },
     { label: platform === "desktop" ? "File on this computer…" : "File…", icon: icons.file, run: () => addFiles(at) },
@@ -1679,11 +1681,11 @@ function planeMenu(x: number, y: number) {
       if (v?.name.trim()) run(() => api.makeFolder(S.board!.id, v.name.trim(), [], at.x, at.y));
     } },
     { divider: true },
-    { label: "Show everything", icon: icons.fit, hint: "Home", run: fit },
+    { label: "Show everything", icon: icons.fit, hint: keyHint("fit"), run: fit },
     { divider: true },
     undoItem("undo"),
     undoItem("redo"),
-    { label: "Keyboard shortcuts", hint: "?", run: showKeys },
+    { label: "Keyboard shortcuts", hint: keyHint("keys"), run: showKeys },
     { label: "Settings…", icon: icons.gear, run: () => showSettings() },
   ].filter(Boolean) as any[]);
 }
@@ -1693,8 +1695,8 @@ function undoItem(which: "undo" | "redo") {
   const st = which === "undo" ? hs.undo[hs.undo.length - 1] : hs.redo[hs.redo.length - 1];
   const name = which === "undo" ? "Undo" : "Redo";
   return st
-    ? { label: `${name} ${st.label}`, hint: which === "undo" ? "Ctrl+Z" : "Ctrl+Y", run: which === "undo" ? undo : redo }
-    : { label: name, hint: which === "undo" ? "Ctrl+Z" : "Ctrl+Y", disabled: true };
+    ? { label: `${name} ${st.label}`, hint: keyHint(which), run: which === "undo" ? undo : redo }
+    : { label: name, hint: keyHint(which), disabled: true };
 }
 
 let pickAt = centre();
@@ -1782,7 +1784,7 @@ function stringMenu(edgeId: string, x: number, y: number) {
       const v = await dialog("Label the string", [{ name: "label", label: "Label", value: e.label ?? "" }]);
       if (v) run(() => api.connect(S.board!.id, e.from, e.to, v.label));
     } },
-    { label: "Cut string", hint: "Del", icon: icons.string, run: () => toggleString(e.from, e.to) },
+    { label: "Cut string", hint: keyHint("remove"), icon: icons.string, run: () => toggleString(e.from, e.to) },
   ]);
 }
 
@@ -2518,53 +2520,11 @@ function reveal(p: Pin) {
   }
 }
 
-const KEYS: [string, string][] = [
-  ["Ctrl+Z", "Undo"],
-  ["Ctrl+Y, Ctrl+Shift+Z", "Redo"],
-  ["N, double-click the cork", "New note"],
-  ["Enter, double-click", "Open: edit a note, view a picture, open a link or file, fold a folder"],
-  ["F2", "Edit title, text, address or path (nothing selected: rename the board)"],
-  ["Del, Backspace", "Remove the selection (into the trash)"],
-  ["T", "Trash: put removed pins back (drag pins onto the can to remove them)"],
-  ["K", "Pin a web link"],
-  ["P", "Pin a picture"],
-  ["O", "Add files (desktop app: pin them where they are; phones: copy them into the board)"],
-  ["Ctrl+S", "Save a copy of the selected picture or file"],
-  ["Ctrl+F, /", "Search all boards"],
-  ["G, Ctrl+G", "New folder (around the selection)"],
-  ["S", "String mode on / off"],
-  ["C", "Next pushpin colour for the selection"],
-  ["Shift+F10, Menu key", "Menu for the selection (or the board)"],
-  ["Ctrl+D", "Duplicate"],
-  ["Ctrl+C / Ctrl+X", "Copy / cut as text"],
-  ["Ctrl+V", "Paste a picture, link, path or text as a pin (at the mouse; over an open folder: into it)"],
-  ["Ctrl+G", "Folder around the selection"],
-  ["Ctrl+A", "Select everything"],
-  ["Tab, Shift+Tab", "Next / previous pin"],
-  ["Arrow keys", "Move the selection (Shift: further); nothing selected: pan"],
-  ["Shift+drag, Ctrl+click", "Box-select, add to the selection"],
-  ["Space+drag, middle drag", "Pan, also over pins"],
-  ["Alt+drag", "Place freely (no snapping to pins or the grid)"],
-  ["Wheel, Ctrl+wheel, pinch", "Zoom (Shift+wheel: pan sideways)"],
-  ["Ctrl + / Ctrl −", "Zoom in / out"],
-  ["Home, Ctrl+0", "Show everything"],
-  ["Ctrl+1", "Zoom to 100%"],
-  ["F", "Zoom to the selection"],
-  ["L", "Strings: on top / behind the pins / hidden"],
-  ["Ctrl+'", "Grid on / off (lines and snapping)"],
-  ["B", "Boards list"],
-  ["Ctrl+PgDn / Ctrl+PgUp", "Next / previous board"],
-  ["I", "From Claude tray (when pins wait there)"],
-  ["D", "Light / dark"],
-  ["Ctrl+,", "Settings"],
-  ["Esc", "Cancel a drag, close menus, clear the selection"],
-  ["F1, ?", "This list (type to search it)"],
-];
-
 function showKeys() {
-  const rows = KEYS.map(([k, v]) => `<tr data-find="${esc(`${k} ${v}`.toLowerCase())}"><td>${k.split(", ").map((x) => `<kbd>${esc(x)}</kbd>`).join(" ")}</td><td>${esc(v)}</td></tr>`).join("");
+  const all: [string[], string][] = [...COMMANDS.map((c): [string[], string] => [[...keysOf(c.id).map(showKey), ...(c.also ? [c.also] : [])], c.what]), ...FIXED];
+  const rows = all.filter(([k]) => k.length).map(([k, v]) => `<tr data-find="${esc(`${k.join(" ")} ${v}`.toLowerCase())}"><td>${k.map((x) => `<kbd>${esc(x)}</kbd>`).join(" ")}</td><td>${esc(v)}</td></tr>`).join("");
   const search = `<input id="keys-find" type="search" placeholder="Search, e.g. zoom, folder, Ctrl" aria-label="Search the shortcuts" autocomplete="off"/>`;
-  dialog("Keyboard and mouse", [], "Close", `${search}<table class="keys">${rows}</table><p class="keys-none" hidden>Nothing found.</p>`, { cancel: false, wide: true });
+  dialog("Keyboard and mouse", [], "Close", `${search}<table class="keys">${rows}</table><p class="keys-none" hidden>Nothing found.</p><p class="keys-change">The keys can be changed in Settings → Shortcuts.</p>`, { cancel: false, wide: true });
   const find = document.getElementById("keys-find") as HTMLInputElement | null;
   if (!find) return;
   // Every word typed must appear in the row (keys or what they do).
@@ -2640,44 +2600,17 @@ document.addEventListener("keydown", (e) => {
     else select([]);
     return;
   }
-  if (mod(e)) {
-    const act: Record<string, () => unknown> = {
-      z: () => (e.shiftKey ? redo() : undo()),
-      y: redo,
-      a: () => select(S.board!.pins.filter((p) => !p.inbox && !hidden(p)).map((p) => p.id)),
-      d: duplicate,
-      g: newFolder,
-      "0": fit,
-      "1": () => zoomAt(innerWidth / 2, innerHeight / 2, 1 / S.view.z),
-      "'": toggleGrid,
-      ",": () => showSettings(),
-      s: () => (S.selected.size === 1 ? saveCopy([...S.selected][0]) : undefined),
-      f: () => showSearch(),
-      pagedown: () => nextBoard(1),
-      pageup: () => nextBoard(-1),
-      "+": () => zoomAt(innerWidth / 2, innerHeight / 2, 1.2),
-      "=": () => zoomAt(innerWidth / 2, innerHeight / 2, 1.2),
-      "-": () => zoomAt(innerWidth / 2, innerHeight / 2, 1 / 1.2),
-    };
-    if (lower === "c" || lower === "x") {
-      // Let the browser copy text the user selected on a card.
-      if (String(getSelection() ?? "").trim() || !S.selected.size) return;
-      e.preventDefault();
-      copySelected().then((ok) => {
-        if (ok && lower === "x") removeSelected();
-      });
-      return;
-    }
-    const f = act[lower.toLowerCase()];
-    if (f) {
-      e.preventDefault();
-      f();
-    }
+  if (mod(e) && (lower.toLowerCase() === "c" || lower.toLowerCase() === "x")) {
+    // Let the browser copy text the user selected on a card.
+    if (String(getSelection() ?? "").trim() || !S.selected.size) return;
+    e.preventDefault();
+    copySelected().then((ok) => {
+      if (ok && lower.toLowerCase() === "x") removeSelected();
+    });
     return;
   }
-  if (e.altKey) return;
   const arrows: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
-  if (arrows[k]) {
+  if (arrows[k] && !mod(e) && !e.altKey) {
     e.preventDefault();
     const [dx, dy] = arrows[k];
     if (S.selected.size) nudge(dx * (e.shiftKey ? 50 : 10), dy * (e.shiftKey ? 50 : 10));
@@ -2688,64 +2621,67 @@ document.addEventListener("keydown", (e) => {
     }
     return;
   }
-  if ((k === "Delete" || k === "Backspace") && S.selected.size) {
-    e.preventDefault();
-    removeSelected();
-  } else if ((k === "Delete" || k === "Backspace") && S.edge) {
-    e.preventDefault();
-    const id = S.edge;
-    run(() => api.disconnect(S.board!.id, id)).then(() => (S.edge = null));
-  } else if (k === "Tab") {
+  if (k === "Tab" && !mod(e) && !e.altKey) {
     e.preventDefault();
     cycle(e.shiftKey);
-  } else if (lower === "n") {
-    addNote();
-  } else if (k === "Enter" && S.selected.size === 1) {
-    e.preventDefault();
-    openPin([...S.selected][0]);
-  } else if (k === "F2" && S.selected.size === 1) {
-    e.preventDefault();
-    editPin([...S.selected][0]);
-  } else if (k === "F2" && !S.selected.size) {
-    e.preventDefault();
-    renameBoard();
-  } else if ((k === "F10" && e.shiftKey) || k === "ContextMenu") {
-    e.preventDefault();
-    keyMenu();
-  } else if (lower === "t") {
-    showTrash();
-  } else if (k === "/") {
-    e.preventDefault();
-    showSearch();
-  } else if (lower === "k") {
-    addLink();
-  } else if (lower === "p") {
-    pickImages();
-  } else if (lower === "o") {
-    if (!$("b-path").hidden) addFiles();
-  } else if (lower === "g") {
-    newFolder();
-  } else if (lower === "s") {
-    $("b-connect").click();
-  } else if (lower === "c" && S.selected.size) {
-    nextColour();
-  } else if (lower === "b") {
-    toggleBoards();
-  } else if (lower === "i") {
-    if (!$("b-tray").hidden) toggleTray();
-  } else if (lower === "d") {
-    $("b-theme").click();
-  } else if (lower === "l") {
-    setStringMode(STRING_MODES[(STRING_MODES.indexOf(stringMode) + 1) % 3]);
-  } else if (k === "Home") {
-    fit();
-  } else if (lower === "f" && S.selected.size) {
-    fitTo([...S.selected].map(byId).filter((p): p is Pin => !!p && !hidden(p)));
-  } else if (k === "?" || k === "F1") {
-    e.preventDefault();
-    showKeys();
+    return;
   }
+  const id = commandOf(e);
+  if (id && ACTIONS[id]() !== false) e.preventDefault();
 });
+
+/** What the commands in keys.ts do. false: nothing to do right now, the key keeps its usual meaning. */
+const ACTIONS: Record<string, () => unknown> = {
+  undo,
+  redo,
+  note: () => addNote(),
+  open: () => (S.selected.size === 1 ? openPin([...S.selected][0]) : false),
+  edit: () => (S.selected.size === 1 ? editPin([...S.selected][0]) : S.selected.size ? false : renameBoard()),
+  remove: () => {
+    if (S.selected.size) return removeSelected();
+    if (!S.edge) return false;
+    const id = S.edge;
+    run(() => api.disconnect(S.board!.id, id)).then(() => (S.edge = null));
+  },
+  trash: () => showTrash(),
+  link: () => addLink(),
+  picture: () => pickImages(),
+  file: () => ($("b-path").hidden ? false : addFiles()),
+  save: () => (S.selected.size === 1 ? saveCopy([...S.selected][0]) : undefined),
+  search: () => showSearch(),
+  folder: () => newFolder(),
+  string: () => $("b-connect").click(),
+  colour: () => (S.selected.size ? nextColour() : false),
+  menu: () => keyMenu(),
+  duplicate: () => duplicate(),
+  all: () => select(S.board!.pins.filter((p) => !p.inbox && !hidden(p)).map((p) => p.id)),
+  zoomin: () => zoomAt(innerWidth / 2, innerHeight / 2, 1.2),
+  zoomout: () => zoomAt(innerWidth / 2, innerHeight / 2, 1 / 1.2),
+  fit: () => fit(),
+  zoom100: () => zoomAt(innerWidth / 2, innerHeight / 2, 1 / S.view.z),
+  fitsel: () => (S.selected.size ? fitTo([...S.selected].map(byId).filter((p): p is Pin => !!p && !hidden(p))) : false),
+  strings: () => setStringMode(STRING_MODES[(STRING_MODES.indexOf(stringMode) + 1) % 3]),
+  grid: () => toggleGrid(),
+  boards: () => toggleBoards(),
+  next: () => nextBoard(1),
+  prev: () => nextBoard(-1),
+  tray: () => ($("b-tray").hidden ? false : toggleTray()),
+  theme: () => $("b-theme").click(),
+  settings: () => showSettings(),
+  keys: () => showKeys(),
+};
+
+/** Tooltips name the key: data-key says the command, `(…)` goes where the title has a "%". */
+function keyTitles() {
+  document.querySelectorAll<HTMLElement>("[data-key]").forEach((el) => {
+    const k = keyHint(el.dataset.key!);
+    el.title = el.dataset.title!.replace("%", k ? ` (${k})` : "");
+  });
+  const n = keyHint("note");
+  $("empty-key").innerHTML = n ? `Press <b style="display:inline;font-size:inherit">${esc(n)}</b> for a note, p` : "P";
+}
+keyTitles();
+addEventListener("pb-keys", keyTitles);
 
 document.addEventListener("keyup", (e) => {
   if (e.key === " ") {
