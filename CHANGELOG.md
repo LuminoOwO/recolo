@@ -4,6 +4,13 @@ Versions: a release with bug fixes only raises the last number (0.2.0 → 0.2.1)
 bigger changes raise the middle one (0.2.x → 0.3.0). Each version's section here becomes the
 text of its GitHub release.
 
+## [0.26.0] - 2026-12-31
+
+### Added
+- **Update the server from the app:** Settings → Server → Updates shows whether a newer version is out, updates the server
+  and says when it's back. Only for admin devices. The server's service file needs a few more lines for this once, see
+  [docs/server.md](https://github.com/LuminoOwO/recolo/blob/main/docs/server.md#update-it-from-the-app).
+
 ## [0.25.1] - 2026-12-31
 
 ### Fixed

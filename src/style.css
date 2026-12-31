@@ -706,8 +706,8 @@ html[data-strings="hidden"] #strings, html[data-strings="hidden"] #strings-live.
 #settings .adm-what small { display: block; opacity: 0.75; }
 #settings .adm-what small.adm-tag { display: inline; margin-left: 4px; padding: 0 5px; border: 1px solid currentColor; border-radius: 3px; }
 #settings .adm-row button { flex: none; }
-#settings .adm-row button.sure { color: #b3261e; font-weight: bold; }
-:root[data-theme="dark"] #settings .adm-row button.sure { color: #ff9a8f; }
+#settings .adm-row button.sure, #settings #s-adm-up.sure { color: #b3261e; font-weight: bold; }
+:root[data-theme="dark"] #settings .adm-row button.sure, :root[data-theme="dark"] #settings #s-adm-up.sure { color: #ff9a8f; }
 #settings .adm-add { margin-top: 6px; }
 #settings .adm-add input, #settings .adm-fresh input { flex: 1 1 160px; min-width: 0; }
 #settings .adm-fresh { margin: 8px 0; padding: 6px 8px; border: 1px solid #4a90d9; border-radius: 3px; background: rgba(74, 144, 217, 0.14); }

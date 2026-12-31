@@ -38,6 +38,11 @@ pub struct Server {
     pub downloads: Option<Arc<crate::downloads::Downloads>>,
     /// Largest file a board may carry, in MB (0: no limit).
     max_file_mb: AtomicU64,
+    /// Ends the server so that systemd starts it again from the newest image. Only set when the
+    /// service is made for that (RECOLO_UPDATE_ON_RESTART); otherwise nothing would bring it back.
+    pub restart: Option<fn()>,
+    /// When this server was started (ms): how the app sees that it's back.
+    pub started: u64,
     hub: Hub,
     /// Boards deleted on some device: id -> when (ms), so other devices drop them too.
     deleted: Mutex<BTreeMap<String, u64>>,
@@ -282,7 +287,7 @@ impl Server {
         // The environment decides, else what was set in the settings.
         let set = || serde_json::from_slice::<Value>(&fs::read(store.root().join(".server").join("settings.json")).ok()?).ok()?["max_file_mb"].as_u64();
         let mb = recolo_core::env("MAX_FILE_MB").and_then(|v| v.trim().parse().ok()).or_else(set).unwrap_or(MAX_FILE_MB);
-        Server { store, tokens, web, oauth, downloads: None, max_file_mb: AtomicU64::new(mb), hub: Hub::default(), deleted: Mutex::new(deleted), deleted_file }
+        Server { store, tokens, web, oauth, downloads: None, max_file_mb: AtomicU64::new(mb), restart: None, started: recolo_core::now_ms(), hub: Hub::default(), deleted: Mutex::new(deleted), deleted_file }
     }
 
     pub fn max_file_mb(&self) -> u64 {

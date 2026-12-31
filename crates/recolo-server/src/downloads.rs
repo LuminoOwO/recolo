@@ -30,6 +30,9 @@ pub struct Mirror {
     pub tag: String,
     #[serde(default)]
     pub title: String,
+    /// The release's version (0.25.1), if it's the newest release that's mirrored.
+    #[serde(default)]
+    pub version: String,
     #[serde(default)]
     pub commit: String,
     #[serde(default)]
@@ -166,6 +169,8 @@ impl Downloads {
         let mut m = self.state.lock().unwrap();
         m.files = files;
         m.title = rel["name"].as_str().unwrap_or("").into();
+        let v = rel["tag_name"].as_str().unwrap_or("").trim_start_matches('v');
+        m.version = if self.tag == "latest" && v.starts_with(|c: char| c.is_ascii_digit()) { v.into() } else { String::new() };
         m.commit = rel["target_commitish"].as_str().unwrap_or("").chars().take(12).collect();
         Ok(fetched)
     }

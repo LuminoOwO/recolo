@@ -97,6 +97,10 @@ fn main() -> ExitCode {
             if let Some(d) = &server.downloads {
                 d.start();
             }
+            if recolo_core::env("UPDATE_ON_RESTART").is_some_and(|v| ["1", "on", "true", "yes"].contains(&v.trim().to_lowercase().as_str())) {
+                // Not 0, so that Restart=on-failure starts it again too.
+                server.restart = Some(|| std::process::exit(75));
+            }
             if server.tokens.list().is_empty() {
                 eprintln!("No device tokens yet: make one with `recolo-server token add <name>` to log in.");
             }
@@ -284,7 +288,7 @@ mod tests {
         };
         // Nobody is an admin by itself, not even the first device; such a device learns nothing.
         assert_eq!(get(&phone), json!({"admin": false, "device": "test laptop", "version": env!("CARGO_PKG_VERSION")}));
-        for a in ["add-device", "remove-device", "remove-ai", "max-file", "check-downloads", "nonsense"] {
+        for a in ["add-device", "remove-device", "remove-ai", "max-file", "check-downloads", "update", "nonsense"] {
             assert_eq!(act(&phone, a, json!({"name": "x", "id": "all", "mb": 1})).0, 403, "{a}");
         }
         assert_eq!(http(&addr, "GET", "/api/admin", None, b"").0, 401);
@@ -325,9 +329,37 @@ mod tests {
         assert_eq!(http_with(&addr, "POST", &format!("/api/boards/{}/upload", b.id), Some(&boss), "x-name: big.bin\r\n", &two).0, 200);
         assert_eq!(act(&boss, "remove-ai", json!({"id": "nope"})).0, 400);
         assert_eq!(act(&boss, "check-downloads", json!({})).0, 400, "no downloads on this server");
+        // Not set up to come back after a restart: stays on.
+        assert_eq!(info["updates"].as_bool(), Some(false));
+        assert_eq!(act(&boss, "update", json!({})).0, 409);
         // An ordinary device again.
         cli().set_admin("Desktop", false).unwrap();
         assert_eq!(act(&boss, "add-device", json!({"name": "late"})).0, 403);
+    }
+
+    #[test]
+    fn admins_can_update_the_server() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static RESTARTS: AtomicUsize = AtomicUsize::new(0);
+        let d = tempfile::tempdir().unwrap();
+        let mut server = web::Server::new(recolo_core::Store::open(d.path()).unwrap(), None);
+        server.restart = Some(|| {
+            RESTARTS.fetch_add(1, Ordering::SeqCst);
+        });
+        let (phone, boss) = (server.tokens.add("Phone").unwrap(), server.tokens.add("Desktop").unwrap());
+        server.tokens.set_admin("Desktop", true).unwrap();
+        let addr = web::spawn(Arc::new(server));
+        let info = json_of(&http(&addr, "GET", "/api/admin", Some(&boss), b"").2);
+        assert!(info["updates"] == true && info["started"].as_u64().unwrap() > 0, "{info}");
+        assert_eq!(http(&addr, "POST", "/api/admin/update", Some(&phone), b"{}").0, 403);
+        assert_eq!(http(&addr, "POST", "/api/admin/update", None, b"{}").0, 401);
+        std::thread::sleep(std::time::Duration::from_millis(1300));
+        assert_eq!(RESTARTS.load(Ordering::SeqCst), 0);
+        // Answered first, then restarted.
+        assert_eq!(http(&addr, "POST", "/api/admin/update", Some(&boss), b"{}").0, 200);
+        assert_eq!(RESTARTS.load(Ordering::SeqCst), 0);
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+        assert_eq!(RESTARTS.load(Ordering::SeqCst), 1);
     }
 
     /// (status, head, body) with extra header lines.

@@ -58,9 +58,13 @@ ContainerName=recolo
 Volume=recolo-data:/data
 PublishPort=127.0.0.1:8787:8787
 AutoUpdate=registry
+# For updates from the app (see below)
+Pull=newer
+Environment=RECOLO_UPDATE_ON_RESTART=1
 
 [Service]
 Restart=always
+TimeoutStartSec=900
 
 [Install]
 WantedBy=default.target
@@ -75,6 +79,34 @@ loginctl enable-linger "$USER"     # keep it running when you're logged out
 ```
 
 `podman auto-update` (or the `podman-auto-update.timer`) pulls new images when they're published.
+
+### Update it from the app
+
+With the service above, an admin device (step 3) can update the server in **⚙ Settings → Server → Updates**. The server
+then ends itself, systemd starts it again, and `Pull=newer` makes Podman get the newest image first (without a connection
+it starts the one it has). The container gets no rights on the host for this. It's back within seconds, plus the
+time the download takes; devices keep working meanwhile and sync afterwards.
+
+For a service file from before 0.26.0, put the additions in a file of their own (Podman 5 or newer; else add them to the
+service file):
+
+```sh
+mkdir -p ~/.config/containers/systemd/recolo.container.d
+cat > ~/.config/containers/systemd/recolo.container.d/update.conf <<'EOF'
+[Container]
+Pull=newer
+Environment=RECOLO_UPDATE_ON_RESTART=1
+
+[Service]
+Restart=always
+TimeoutStartSec=900
+EOF
+systemctl --user daemon-reload && systemctl --user restart recolo
+```
+
+Only set `RECOLO_UPDATE_ON_RESTART` when something starts the server again. Docker and a plain `podman run --restart=always`
+restart the same image, so there updates stay a job for the command line. If a new version ever fails to start, use
+an earlier image: every build is also tagged with the first 12 characters of its commit, `recolo-server:<commit>`.
 
 ## 3. Make device tokens
 
@@ -94,7 +126,7 @@ podman exec recolo recolo-server ai rm all            # disconnect them
 [voice.md](voice.md).
 
 **From the app instead:** make one device an admin, and it can do all of this in **⚙ Settings → Server**: make and
-remove tokens, disconnect AI apps, change the file limit, look for new app versions. Only the server itself can make
+remove tokens, disconnect AI apps, change the file limit, look for new app versions, update the server. Only the server itself can make
 a device an admin, and admins can only be removed there, so a lost phone can't lock you out:
 
 ```sh

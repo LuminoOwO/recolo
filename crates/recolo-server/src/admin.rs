@@ -1,5 +1,5 @@
 //! Looking after the server from the app or the web page (Settings → Server): devices, connected AI
-//! apps, the file limit, the app downloads. Only for devices that are admins, and a device only
+//! apps, the file limit, the app downloads, updating the server. Only for devices that are admins, and a device only
 //! becomes one on the server itself (`recolo-server token admin <name>`): a lost phone's token
 //! can't make more tokens, and an admin can't be removed from afar.
 
@@ -48,12 +48,13 @@ impl Server {
             .collect();
         let downloads = self.downloads.as_ref().map(|d| {
             let m = d.state.lock().unwrap().clone();
-            json!({"title": m.title, "tag": m.tag, "files": m.files.len(), "checked": m.checked, "error": m.error})
+            json!({"title": m.title, "tag": m.tag, "files": m.files.len(), "checked": m.checked, "error": m.error, "version": m.version})
         });
         let root = self.store.root();
         let mirror = usage(&root.join(".server").join("downloads"));
         json!({
             "admin": true, "device": device, "version": version,
+            "started": self.started, "updates": self.restart.is_some(),
             "devices": devices, "ai": ai, "downloads": downloads,
             "boards": self.store.list().map(|b| b.len()).unwrap_or(0),
             "bytes": usage(root).saturating_sub(mirror), "download_bytes": mirror,
@@ -98,6 +99,15 @@ impl Server {
                 let d = self.downloads.clone().ok_or_else(|| bad("this server doesn't offer the apps (RECOLO_DOWNLOADS=off)".into()))?;
                 std::thread::spawn(move || {
                     let _ = Arc::clone(&d).check();
+                });
+                json!({})
+            }
+            "update" => {
+                let restart = self.restart.ok_or_else(|| (409, "this server isn't set up to update itself (see docs/server.md)".to_string()))?;
+                std::thread::spawn(move || {
+                    // Time for the answer to get out.
+                    std::thread::sleep(std::time::Duration::from_secs(1));
+                    restart();
                 });
                 json!({})
             }

@@ -412,15 +412,18 @@ export const _sizes = { FOLDED_W, FOLDED_H };
 
 /** Settings → Server in the browser preview: a made-up server. */
 const mockServer = {
-  admin: true, device: "Desktop", version: "0.0.0", boards: 6, bytes: 312 * 2 ** 20, download_bytes: 640 * 2 ** 20, max_file_mb: 4096, max_file_fixed: false,
+  admin: true, device: "Desktop", version: "0.25.1", started: 1, updates: true, boards: 6, bytes: 312 * 2 ** 20, download_bytes: 640 * 2 ** 20, max_file_mb: 4096, max_file_fixed: false,
   devices: [
     { name: "Desktop", created: Date.now() - 40 * 864e5, last_used: Date.now() - 6e4, admin: true, me: true },
     { name: "Phone", created: Date.now() - 30 * 864e5, last_used: Date.now() - 5 * 36e5, admin: false, me: false },
     { name: "Old laptop", created: Date.now() - 90 * 864e5, last_used: 0, admin: false, me: false },
   ],
   ai: [{ id: "a1b2c3", name: "Claude", device: "Desktop", created: Date.now() - 9 * 864e5, last_used: Date.now() - 2 * 36e5 }],
-  downloads: { title: "v0.19.0", tag: "latest", files: 13, checked: Date.now() - 12 * 6e4, error: "" },
+  downloads: { title: "v0.19.0", tag: "latest", files: 13, checked: Date.now() - 12 * 6e4, error: "", version: "0.26.0" },
 };
+/** For tests: the preview's server. */
+export const mockServerIs = (o: object) => Object.assign(mockServer, o);
+let mockGone = 0;
 function mockAdmin(action: string | null, a: Record<string, unknown>): unknown {
   const s = mockServer;
   if (!s.admin) return action ? Promise.reject("not an admin") : { admin: false, device: s.device, version: s.version };
@@ -434,6 +437,11 @@ function mockAdmin(action: string | null, a: Record<string, unknown>): unknown {
   if (action === "remove-device") s.devices = s.devices.filter((d) => d.name !== a.name);
   if (action === "remove-ai") s.ai = s.ai.filter((d) => d.id !== a.id);
   if (action === "max-file") s.max_file_mb = Number(a.mb);
+  if (mockGone > Date.now()) throw "can't reach the server";
+  if (action === "update") {
+    mockGone = Date.now() + 3000;
+    Object.assign(s, { version: s.downloads.version, started: s.started + 1 });
+  }
   if (action === "check-downloads") s.downloads.checked = Date.now();
   return structuredClone(s);
 }

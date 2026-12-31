@@ -122,6 +122,13 @@ function syncSection(box: HTMLElement, first: SyncStatus): () => void {
   });
 }
 
+/** Whether version `a` (1.2.3) is newer than `b`. */
+function isNewer(a: string, b: string) {
+  const [x, y] = [a, b].map((v) => v.split(".").map((n) => parseInt(n) || 0));
+  for (let i = 0; i < 3; i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) > (y[i] ?? 0);
+  return false;
+}
+
 /** "Server": for admins, looking after the server (its devices, AI apps and limits); see admin.rs. */
 async function adminSection(box: HTMLElement) {
   let info: ServerInfo;
@@ -139,6 +146,36 @@ async function adminSection(box: HTMLElement) {
     m.textContent = text;
     m.classList.toggle("set-err", bad);
   };
+  /** The server ends itself, systemd starts it again from the newest image; waits until it answers again. */
+  const update = async (b: HTMLButtonElement) => {
+    const before = info, m = box.querySelector<HTMLElement>("#s-adm-up-msg")!;
+    b.classList.remove("sure");
+    b.disabled = true;
+    b.textContent = "Updating…";
+    const tell = (text: string, bad = false) => {
+      m.textContent = text;
+      m.classList.toggle("set-err", bad);
+    };
+    try {
+      await api.serverDo("update");
+    } catch (e) {
+      b.disabled = false;
+      b.textContent = "Update the server";
+      return tell(String(e), true);
+    }
+    tell("Getting the newest version and restarting. This can take a few minutes; your boards stay usable meanwhile.");
+    for (const end = Date.now() + 10 * 60_000; Date.now() < end && m.isConnected; ) {
+      await new Promise((r) => setTimeout(r, 2000));
+      const now = await api.serverInfo().catch(() => null);
+      if (!now?.started || now.started === before.started || !m.isConnected) continue;
+      info = now;
+      render();
+      const said = box.querySelector<HTMLElement>("#s-adm-up-msg");
+      if (said) said.textContent = now.version === before.version ? `The server restarted. ${now.version} is still the newest version it could get.` : `The server runs Recolo ${now.version} now.${inTauri ? "" : " Reload this page to get its new version too."}`;
+      return;
+    }
+    if (m.isConnected) tell("The server hasn't come back after 10 minutes. Look at its service there (systemctl --user status).", true);
+  };
   // `fresh`: a token just made, shown until the section is drawn again.
   const render = (fresh?: { name: string; token: string; notes_only?: boolean }) => {
     if (!info.admin) {
@@ -148,9 +185,11 @@ async function adminSection(box: HTMLElement) {
           The server runs Recolo ${esc(info.version)}.</p>`;
       return;
     }
-    const gb = info.max_file_mb! >= 1024 && info.max_file_mb! % 1024 === 0, d = info.downloads;
+    const gb = info.max_file_mb! >= 1024 && info.max_file_mb! % 1024 === 0, d = info.downloads, newer = !!d?.version && isNewer(d.version, info.version);
     box.innerHTML = `
       <p class="set-cur">Recolo ${esc(info.version)}, ${info.boards} board${info.boards === 1 ? "" : "s"}, ${size(info.bytes!)}${info.download_bytes ? ` (and ${size(info.download_bytes)} of apps to download)` : ""}</p>
+      ${info.updates === undefined ? "" : `<h4>Updates</h4>
+      <div class="set-cache"><span id="s-adm-up-msg" role="status">${newer ? `<b>Recolo ${esc(d!.version!)} is out.</b>` : d?.version ? "This is the newest version." : ""}${info.updates ? "" : ` To update the server from here, its service file needs a few more lines once, see <code>docs/server.md</code>.`}</span>${info.updates ? `<button id="s-adm-up">Update the server</button>` : ""}</div>`}
       <h4>Devices</h4>
       ${info.devices!.map((t) => `<div class="field-row adm-row" data-name="${esc(t.name)}"><span class="adm-what"><b>${esc(t.name)}</b>${t.me ? " (this device)" : ""}${t.admin ? ` <small class="adm-tag">admin</small>` : t.notes_only ? ` <small class="adm-tag">only hands in notes</small>` : ""}<small>last used: ${when(t.last_used)}</small></span>${t.admin ? "" : `<button data-rm="remove-device">Remove</button>`}</div>`).join("")}
       ${fresh
@@ -179,6 +218,13 @@ async function adminSection(box: HTMLElement) {
         return false;
       }
     };
+    const up = box.querySelector<HTMLButtonElement>("#s-adm-up");
+    up?.addEventListener("click", () => {
+      if (up.classList.contains("sure")) return void update(up);
+      up.classList.add("sure");
+      up.textContent = "Restart it now?";
+      setTimeout(() => up.classList.contains("sure") && (up.classList.remove("sure"), (up.textContent = "Update the server")), 4000);
+    });
     // Removing asks on the button itself: the first press arms it for a few seconds.
     box.querySelectorAll<HTMLButtonElement>("[data-rm]").forEach((b) => {
       const word = b.textContent!;
@@ -225,7 +271,7 @@ async function adminSection(box: HTMLElement) {
   box.innerHTML = `<p class="set-hint">Asking the server…</p>`;
   await load();
 }
-const adminFieldset = (tab: string) => `<fieldset data-tab="${tab}" data-find="admin devices tokens remove phone lost ai apps file size limit version storage">
+const adminFieldset = (tab: string) => `<fieldset data-tab="${tab}" data-find="admin update restart devices tokens remove phone lost ai apps file size limit version storage">
         <legend>Look after the server</legend>
         <div id="s-admin"></div>
       </fieldset>`;

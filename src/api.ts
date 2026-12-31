@@ -41,7 +41,11 @@ export interface ServerInfo {
   version: string;
   devices?: { name: string; created: number; last_used: number; admin: boolean; notes_only?: boolean; me: boolean }[];
   ai?: { id: string; name: string; device: string; created: number; last_used: number }[];
-  downloads?: { title: string; tag: string; files: number; checked: number; error: string } | null;
+  downloads?: { title: string; tag: string; files: number; checked: number; error: string; version?: string } | null;
+  /** When the server was started (ms). */
+  started?: number;
+  /** Whether it can update itself (missing: a server from before 0.26.0). */
+  updates?: boolean;
   boards?: number;
   bytes?: number;
   download_bytes?: number;
