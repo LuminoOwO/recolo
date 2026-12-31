@@ -706,8 +706,6 @@ impl Board {
         (sx, y)
     }
 
-    /// Whether a pin waits in the From Claude tray: itself, or inside a folder that does (it then
-    /// comes along when the folder is placed).
     /// The cards someone sees on the board: not the subpins, what's in folded folders or the tray.
     /// Open folders come first, they lie under what's in them.
     pub(crate) fn on_show(&self) -> Vec<&Pin> {
@@ -730,6 +728,8 @@ impl Board {
         pins
     }
 
+    /// Whether a pin waits in the From Claude tray: itself, or inside a folder that does (it then
+    /// comes along when the folder is placed).
     pub fn in_tray(&self, id: &str) -> bool {
         let mut cur = self.pin(id);
         for _ in 0..64 {
