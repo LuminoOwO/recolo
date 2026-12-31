@@ -11,7 +11,7 @@ import type { Arrow, Board, BoardSummary, Change, Edge, Found, Kind, NewPin, Pee
 import { boardRef, BOARD_URL, COLORS, FOLDED_H, FOLDED_W, FOLDER_H } from "./types";
 import { icons } from "./icons";
 import { boardsOpen, startBoards, toggleBoards, updateBoards } from "./boards";
-import { applyCork } from "./cork";
+import { applyCork, moveCork } from "./cork";
 import { openPlayer, openViewer, openTube } from "./viewer";
 import { youtube } from "./youtube";
 import { askPlace, keepWaiting, listen, waiting, type Answer, type Guess, type Spoken } from "./voice";
@@ -52,7 +52,7 @@ const byId = (id: string) => S.board?.pins.find((p) => p.id === id);
 const app = document.getElementById("app")!;
 app.innerHTML = `
 <div id="plane" tabindex="0" aria-label="Board">
-  <div id="cork"></div><div id="world"><div id="ground"></div><div id="baked"><div id="grid" hidden></div><svg id="hits" aria-hidden="true"></svg><svg id="strings" aria-hidden="true"></svg><svg id="strings-live" class="strings-live" aria-hidden="true"></svg><div id="pins"></div><svg id="tags" aria-hidden="true"></svg><svg id="guides" aria-hidden="true"></svg></div></div>
+  <canvas id="cork"></canvas><div id="world"><div id="ground"></div><div id="baked"><div id="grid" hidden></div><svg id="hits" aria-hidden="true"></svg><svg id="strings" aria-hidden="true"></svg><svg id="strings-live" class="strings-live" aria-hidden="true"></svg><div id="pins"></div><svg id="tags" aria-hidden="true"></svg><svg id="guides" aria-hidden="true"></svg></div></div>
   <div id="marquee" hidden></div>
 </div>
 <div class="hud hud-tl">
@@ -99,6 +99,8 @@ app.innerHTML = `
 `;
 
 const plane = document.getElementById("plane")!;
+// Its size, measured only when it changes (reading it while zooming would hold up every frame).
+let planeW = plane.clientWidth, planeH = plane.clientHeight;
 const world = document.getElementById("world")!;
 const baked = document.getElementById("baked")!;
 const pinsEl = document.getElementById("pins")!;
@@ -134,9 +136,7 @@ const centre = () => toWorld(innerWidth / 2, innerHeight / 2);
 // the cards) and the hair's breadth of a shift in #baked's transform make Chromium do that; with a plain
 // scale() cards get layers of their own inside #baked. Those are never drawn smaller again (will-change),
 // so after zooming in and back out they filled a phone's graphics memory and cards went missing.
-// The cork is a layer beside #world, moved along with it but without will-change: it's quick to draw, so
-// Chromium may do that for every step of a zoom, and it never takes more memory than the screen needs.
-const cork = document.getElementById("cork")!;
+// The cork is a picture of its own beside #world (cork.ts).
 let rasterZoom = 1;
 let resharpen = 0;
 function bake() {
@@ -149,12 +149,17 @@ function bake() {
 /** Called with every change of the view, before #world gets its transform. */
 function bakeSoon(z: number) {
   clearTimeout(resharpen);
-  if (z === rasterZoom) return;
-  if (z < rasterZoom * 0.5 || z > rasterZoom * 3) return bake();
+  if (z < rasterZoom * 0.5 || z > rasterZoom * 3) bake();
+  // (Not through applyView: that would start this timer again, for ever.)
   resharpen = window.setTimeout(() => {
     bake();
-    applyView();
+    moveWorld();
+    moveCork(S.view.x, S.view.y, S.view.z, planeW, planeH, true);
   }, 250);
+}
+function moveWorld() {
+  const { x, y, z } = S.view;
+  world.style.transform = `translate(${x}px, ${y}px) scale(${z / rasterZoom})`;
 }
 
 let grid = loadGrid();
@@ -176,12 +181,17 @@ function gridLines() {
   gridEl.style.setProperty("--gl", `${1 / rasterZoom}px`);
 }
 gridLines();
+new ResizeObserver(() => {
+  planeW = plane.clientWidth;
+  planeH = plane.clientHeight;
+  moveCork(S.view.x, S.view.y, S.view.z, planeW, planeH);
+}).observe(plane);
 
 function applyView() {
   const { x, y, z } = S.view;
   bakeSoon(z);
-  world.style.transform = `translate(${x}px, ${y}px) scale(${z / rasterZoom})`;
-  cork.style.transform = `translate3d(${x}px, ${y}px, 0.01px) scale(${z})`;
+  moveWorld();
+  moveCork(x, y, z, planeW, planeH);
   // Grid lines are hidden when they'd be closer than 6 px.
   const noGrid = !grid.on || grid.size * z < 6;
   if (gridEl.hidden !== noGrid) gridEl.hidden = noGrid;
@@ -944,9 +954,15 @@ function paintStrings(mode: "all" | "live") {
   const settling = settle && performance.now() < settle.until ? settle : (settle = null);
   let fade = "";
   if (lines.length) {
-    const PAD = 4, SOFT = 5, BIG = 1e6, M = 4 * SOFT + 20;
+    const PAD = 4, SOFT = 5, M = 4 * SOFT + 20;
     const x0 = Math.min(...lines.map((c) => c.x)) - M, y0 = Math.min(...lines.map((c) => c.y)) - M;
     const x1 = Math.max(...lines.map((c) => c.x + c.w)) + M, y1 = Math.max(...lines.map((c) => c.y + c.h)) + M;
+    // The mask covers the texts and all strings (they sag up to 90, plus arrowheads and glow), not more:
+    // it counts towards the size of the board's layer. With millions of pixels that size came out a pixel
+    // larger or smaller from one zoom step to the next, and Chromium drew the whole board again each time.
+    const ends = [...groups.values()].flatMap((g) => [g.a, g.b]);
+    const mx = Math.floor(Math.min(x0, ...ends.map((p) => p.x - 200))), my = Math.floor(Math.min(y0, ...ends.map((p) => p.y - 200)));
+    const area = `x="${mx}" y="${my}" width="${Math.ceil(Math.max(x1, ...ends.map((p) => p.x + 200))) - mx}" height="${Math.ceil(Math.max(y1, ...ends.map((p) => p.y + 200))) - my}"`;
     const dark = lines
       .map(
         (c) =>
@@ -956,8 +972,8 @@ function paintStrings(mode: "all" | "live") {
       )
       .join("");
     const mask = (id: string, extra = "") =>
-      `<mask id="${id}" maskUnits="userSpaceOnUse" x="${-BIG}" y="${-BIG}" width="${2 * BIG}" height="${2 * BIG}">` +
-      `<rect x="${-BIG}" y="${-BIG}" width="${2 * BIG}" height="${2 * BIG}" fill="#fff"/><g filter="url(#fade-soft)" fill="#262626">${extra}${dark}</g></mask>`;
+      `<mask id="${id}" maskUnits="userSpaceOnUse" ${area}>` +
+      `<rect ${area} fill="#fff"/><g filter="url(#fade-soft)" fill="#262626">${extra}${dark}</g></mask>`;
     fade =
       `<filter id="fade-soft" filterUnits="userSpaceOnUse" x="${x0}" y="${y0}" width="${x1 - x0}" height="${y1 - y0}"><feGaussianBlur stdDeviation="${SOFT}"/></filter>` +
       mask("over-text") +

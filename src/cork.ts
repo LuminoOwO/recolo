@@ -1,5 +1,5 @@
 // The cork texture: one seamless tile, painted once per theme with a fixed seed (so it looks
-// the same every start) and used as the board's background. Real cork is a random mix of small
+// the same every start) and repeated over the board. Real cork is a random mix of small
 // irregular granules in several browns with darker gaps; dot gradients in CSS always end up
 // looking like a grid, so this paints granules instead.
 
@@ -124,17 +124,77 @@ function paint(p: Palette): HTMLCanvasElement {
 }
 
 const cache: Partial<Record<"light" | "dark", string>> = {};
+const tiles: Partial<Record<"light" | "dark", HTMLCanvasElement>> = {};
+const themeNow = () => (document.documentElement.dataset.theme === "dark" ? "dark" : "light");
+const tile = (theme: "light" | "dark") => (tiles[theme] ??= paint(theme === "dark" ? DARK : LIGHT));
+
+// ---------- the board's cork ----------
+// One picture (a canvas), a good deal bigger than the screen, which the graphics chip moves and scales
+// with the board. It's painted again when it doesn't cover the screen any more, when the zoom is far
+// from the one it was painted at, and (`sharp`) once zooming stops. As a CSS background Chromium drew
+// it again, in hundreds of tiles, for every step of a zoom: phones couldn't keep up.
+let canvas: HTMLCanvasElement | null = null;
+/** What's in the canvas: its top left corner on the board, its size in CSS pixels, the zoom it was painted at. */
+let have = { x: 0, y: 0, w: 0, h: 0, z: 0 };
+let view = { x: 0, y: 0, z: 1, w: 0, h: 0 };
+
+function paintBoard() {
+  const { x, y, z, w: vw, h: vh } = view;
+  if (!canvas || !vw || !vh) return;
+  // Sharper than twice the CSS pixels can't be seen in a texture; never more than 9 million pixels (36 MB).
+  const dpr = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(9e6 / (vw * vh * 1.32)));
+  const room = Math.min(1.6, Math.max(1.15, Math.sqrt(9e6 / (vw * vh)) / dpr));
+  const w = Math.ceil(vw * room), h = Math.ceil(vh * room);
+  // Whole pixels away from the screen's corner, so nothing is smeared.
+  have = { x: (-x - Math.round((w - vw) / 2)) / z, y: (-y - Math.round((h - vh) / 2)) / z, w, h, z };
+  const pw = Math.round(w * dpr), ph = Math.round(h * dpr);
+  if (canvas.width !== pw || canvas.height !== ph) {
+    canvas.width = pw;
+    canvas.height = ph;
+    canvas.style.width = `${w}px`;
+    canvas.style.height = `${h}px`;
+  }
+  const g = canvas.getContext("2d", { alpha: false })!;
+  const t = tile(themeNow());
+  const k = (z * CORK_TILE) / t.width;
+  g.setTransform((k * pw) / w, 0, 0, (k * ph) / h, (-have.x * z * pw) / w, (-have.y * z * ph) / h);
+  g.imageSmoothingQuality = "medium"; // (smooth when it's much smaller)
+  g.fillStyle = g.createPattern(t, "repeat")!;
+  g.fillRect((have.x * z) / k, (have.y * z) / k, w / k, h / k);
+  place();
+}
+
+function place() {
+  if (!canvas || !have.z) return;
+  const { x, y, z } = view;
+  canvas.style.transform = `translate3d(${x + have.x * z}px, ${y + have.y * z}px, 0) scale(${z / have.z})`;
+}
+
+/** Moves the cork along with the board: the view's corner and zoom, and the size of the board on the screen. */
+export function moveCork(x: number, y: number, z: number, w: number, h: number, sharp = false): void {
+  if (!canvas) {
+    canvas = document.getElementById("cork") as HTMLCanvasElement;
+    // Its picture is gone when the system takes the graphics memory back (the app in the background).
+    canvas.addEventListener("contextrestored", paintBoard);
+  }
+  view = { x, y, z, w, h };
+  const s = z / have.z, left = x + have.x * z, top = y + have.y * z;
+  const covers = have.z > 0 && left <= 0 && top <= 0 && left + have.w * s >= w && top + have.h * s >= h;
+  if (!covers || s > 2 || (sharp && s !== 1)) paintBoard();
+  place();
+}
 
 /** Sets `--cork-tex` on <html> to the tile for the current theme (painted on first use). */
 export function applyCork(): void {
-  const theme = document.documentElement.dataset.theme === "dark" ? "dark" : "light";
+  const theme = themeNow();
+  paintBoard();
   const set = (url: string) => {
-    if ((document.documentElement.dataset.theme === "dark" ? "dark" : "light") === theme)
+    if (themeNow() === theme)
       document.documentElement.style.setProperty("--cork-tex", `url("${url}")`);
   };
-  const have = cache[theme];
-  if (have) return set(have);
-  paint(theme === "dark" ? DARK : LIGHT).toBlob((b) => {
+  const made = cache[theme];
+  if (made) return set(made);
+  tile(theme).toBlob((b) => {
     if (!b) return;
     cache[theme] = URL.createObjectURL(b);
     set(cache[theme]!);

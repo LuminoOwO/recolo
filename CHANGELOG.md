@@ -4,6 +4,12 @@ Versions: a release with bug fixes only raises the last number (0.2.0 → 0.2.1)
 bigger changes raise the middle one (0.2.x → 0.3.0). Each version's section here becomes the
 text of its GitHub release.
 
+## [0.25.1] - 2026-12-31
+
+### Fixed
+- **Zooming is smooth on phones**, also on big boards. The cork, and often all cards too, were drawn again for every step
+  of a zoom, which phones couldn't keep up with.
+
 ## [0.25.0] - 2026-12-31
 
 ### Added

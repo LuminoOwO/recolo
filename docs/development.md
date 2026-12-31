@@ -11,7 +11,7 @@ How the code is put together, how to build and test it, and why some things are 
 - **Linux runs on Chromium (Tauri's unreleased CEF runtime), not WebKitGTK.** WebKitGTK turns off
   hardware acceleration on many systems (e.g. NVIDIA on X11), so big boards crawl there.
 - **No WebGL or canvas board.** The board is plain DOM plus one SVG layer for strings, moved with a
-  CSS transform. Only the cork texture is painted once into a canvas and used as a background.
+  CSS transform. Only the cork behind it is a canvas (`cork.ts`).
 - **No frontend framework** (TypeScript + Vite + 7.css).
 - **Plain files as storage**, shared by the app, the `recolo` command, the MCP server and the sync
   server, with a file lock per board. Easy to back up, sync or keep in git.
@@ -214,5 +214,9 @@ Android signing: without the secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTOR
   network: it would wait for a "validated" one, and a server at home counts without internet too.
 - Graphics memory is tight on phones: Android's log says "tile memory limits exceeded, some content may not draw" and
   things go missing. All cards must share the one layer of `#world` (`#ground` and the tiny shift in `#baked`'s transform
-  see to that), and the cork must not have `will-change`: Chromium never draws such a layer smaller again.
+  see to that): Chromium never draws a `will-change` layer smaller again.
+- Smooth zooming (60 frames a second) needs both of these. The cork is one canvas a bit larger than the screen, moved by
+  the graphics chip; as a CSS background Chromium drew it again, in hundreds of tiles, for every step. And nothing in
+  `#world` may be millions of pixels large, not even something invisible like an SVG mask: it counts for the layer's
+  size, which then changes by a pixel from rounding while zooming, and each time the whole board is drawn again.
 - Notes and cards can't be resized yet.
