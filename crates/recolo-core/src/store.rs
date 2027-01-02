@@ -500,6 +500,26 @@ impl Store {
         Ok(name)
     }
 
+    /// Copies a picture or file of one board into another one's assets; returns its name there.
+    pub fn copy_asset(&self, from: &str, to: &str, file: &str) -> Result<String> {
+        let path = self.asset_path(from, file).ok_or_else(|| Error(format!("the file '{file}' isn't here yet (it may still be syncing)")))?;
+        let print = fingerprint_file(&path).map_err(|e| Error(format!("{}: {e}", path.display())))?;
+        if name_fingerprint(file) != Some(print.as_str()) {
+            return self.import_asset_path(to, file, &path, false);
+        }
+        // Its name holds the fingerprint of the content (same name, same file), so it stays.
+        if self.asset_path(to, file).is_none() {
+            let dir = self.assets_dir(to);
+            fs::create_dir_all(&dir)?;
+            let tmp = dir.join(format!(".{file}.{}.tmp", std::process::id()));
+            if let Err(e) = fs::copy(&path, &tmp).and_then(|_| fs::rename(&tmp, dir.join(file))) {
+                let _ = fs::remove_file(&tmp);
+                return Err(Error(format!("{file}: {e}")));
+            }
+        }
+        Ok(file.into())
+    }
+
     /// Path of a file in a board's assets (a picture or an uploaded file), if it's there.
     pub fn asset_path(&self, id: &str, file: &str) -> Option<PathBuf> {
         if Self::check_id(id).is_err() || file.is_empty() || file.starts_with('.') || file.contains(['/', '\\']) {

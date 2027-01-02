@@ -4,6 +4,14 @@ Versions: a release with bug fixes only raises the last number (0.2.0 → 0.2.1)
 bigger changes raise the middle one (0.2.x → 0.3.0). Each version's section here becomes the
 text of its GitHub release.
 
+## [0.27.0] - 2027-01-02
+
+### Added
+- **Claude and other AI apps can move and copy pins between boards** (new tools `move_to_board` and `copy_to_board`), one
+  or several at once. What's in a folder or stuck to a card goes along, with pictures, files and the strings between them.
+  Both boards must be shared with AI, and pins you protected stay where they are. They wait in the other board's From
+  Claude tray unless you ask for a place; the originals of a move are in the trash of their old board.
+
 ## [0.26.0] - 2026-12-31
 
 ### Added

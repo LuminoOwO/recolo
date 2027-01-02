@@ -1,4 +1,4 @@
-use recolo_core::{AiRule, Arrow, Board, Kind, NewPin, Pin, PinPatch, Remind, Repeat, Store};
+use recolo_core::{ops, AiRule, Arrow, Board, Kind, NewPin, Pin, PinPatch, Place, Remind, Repeat, Store};
 use serde_json::{json, Map, Value};
 use std::path::Path;
 
@@ -7,7 +7,7 @@ projects and their key facts, planning, keeping track of things, and everyday li
 pinboard, cork board, boards, pins, Recolo or the \"From Claude\" tray, they mean this. \
 Boards hold pins (notes, links, images, files, dirs) that can sit in folders and be connected with lines (strings). Read with list_boards / get_board / search_pins before changing things; get_picture shows an image pin's picture. \
 Pins you add wait in the board's \"From Claude\" tray for the user to place, unless you pass x/y or a folder \
-(or place_on_board: true). Refer to pins by id (p12) or by their title. Leave the user's layout alone unless asked. \
+(or place_on_board: true); the same goes for pins you take to another board with move_to_board / copy_to_board. Refer to pins by id (p12) or by their title. Leave the user's layout alone unless asked. \
 Only boards the user shared with AI are visible; pins marked read_only can be read but not changed, moved, removed \
 or connected, and some pins may be hidden from you entirely. The user decides this in Recolo; don't try to work around it.";
 
@@ -77,6 +77,18 @@ fn reminder(a: &Value, now: Option<&Remind>) -> recolo_core::Result<Option<Optio
     })
 }
 
+fn other_board(what: &str) -> Value {
+    json!({
+        "pins": {"type": "array", "items": {"type": "string"}, "minItems": 1, "description": format!("Ids or titles of the pins to {what}")},
+        "board": s("Board the pins are on, name or id. Default: the user's default board."),
+        "to_board": s("Board they go to, name or id"),
+        "folder": s("Folder (id or title) on that board to put them in"),
+        "x": n("Board x of their top left corner (with y)"),
+        "y": n("Board y"),
+        "place_on_board": b("Put them on the board at a free spot, arranged as they were, instead of the tray"),
+    })
+}
+
 fn list_all() -> Vec<Value> {
     vec![
         tool("list_boards", "List boards", "All of the user's Recolo boards (their pinboard) with pin counts and how many of Claude's pins wait in each tray.", json!({}), &[], true),
@@ -143,6 +155,24 @@ file (path), dir (path), folder (title). Lands in the 'From Claude' tray unless 
             "Move to x/y, into a folder, out of its folder (out_of_folder), or onto another pin as its subpin (subpin_of; moving a subpin anywhere else takes it off). Folders and cards take what's in or on them along.",
             json!({"pin": s("Pin id or title"), "x": n(""), "y": n(""), "folder": s("Folder to put it in"), "out_of_folder": b("Take it out of its folder"), "subpin_of": s("Pin to stick it to")}),
             &["pin"],
+            false,
+        ),
+        tool(
+            "move_to_board",
+            "Move pins to another board",
+            "Move one or more pins to another board. What's in a folder or stuck to a card, pictures and files, reminders and the lines between the moved pins go along; lines to pins that stay behind are lost. \
+The pins get new ids. They wait in the other board's 'From Claude' tray unless folder, x/y or place_on_board is given. The originals go to the trash of their board, where the user can restore them.",
+            other_board("move"),
+            &["pins", "to_board"],
+            false,
+        ),
+        tool(
+            "copy_to_board",
+            "Copy pins to another board",
+            "Copy one or more pins to another board; the originals stay as they are. What's in a folder or stuck to a card, pictures and files and the lines between the copied pins are copied too, reminders aren't. \
+The copies wait in the other board's 'From Claude' tray unless folder, x/y or place_on_board is given.",
+            other_board("copy"),
+            &["pins", "to_board"],
             false,
         ),
         tool(
@@ -531,6 +561,75 @@ pub fn call_as(store: &Store, name: &str, a: &Value, local_files: bool) -> Resul
             }).map_err(e)?;
             Ok(pin_view(store, &b, &p.id))
         }
+        "move_to_board" | "copy_to_board" => {
+            let moving = name == "move_to_board";
+            let (from, to) = (board()?, shared(store, Some(req(a, "to_board")?))?);
+            let refs: Vec<String> = match a.get("pins") {
+                Some(Value::Array(v)) => v.iter().map(|r| r.as_str().map(String::from).ok_or("'pins' is a list of pin ids or titles")).collect::<Result<_, _>>()?,
+                Some(Value::String(r)) => vec![r.clone()],
+                _ => vec![],
+            };
+            if refs.is_empty() {
+                return Err("'pins' is required".into());
+            }
+            // Only what AI sees: what's hidden in a folder isn't copied.
+            let seen = store.load(&from).map_err(e)?.ai_view();
+            let mut ids = Vec::new();
+            for r in &refs {
+                let id = seen.find_id(r).map_err(e)?;
+                if !ids.contains(&id) {
+                    ids.push(id);
+                }
+            }
+            let place = match (arg(a, "folder"), num(a, "x"), num(a, "y")) {
+                (Some(f), ..) => Place::Folder(find_writable(&store.load(&to).map_err(e)?, f).map_err(e)?),
+                (None, Some(x), Some(y)) => Place::At(x, y),
+                (None, None, None) if a.get("place_on_board").and_then(Value::as_bool).unwrap_or(false) => Place::Free,
+                (None, None, None) => Place::Tray,
+                _ => return Err("x and y go together".into()),
+            };
+            let all = seen.with_contents(&ids);
+            let done = if moving {
+                ops::move_to_board(store, &from, &to, &ids, &place, "claude", |b, all| all.iter().try_for_each(|i| writable(b, i)))
+            } else {
+                ops::copy_to_board(store, &seen, &to, &ids, &place, "claude")
+            }
+            .map_err(e)?;
+            if moving {
+                // A sub-board whose pin moved belongs to the other board now (if AI may change it).
+                for sub in all.iter().filter_map(|i| seen.pin(i)?.board_ref()) {
+                    if store.load(sub).is_ok_and(|b| b.ai_share && b.sub_of.as_deref() == Some(from.as_str())) {
+                        let _ = store.set_sub_of(sub, Some(&to));
+                    }
+                }
+            }
+            let v = view(store, &done.to);
+            let pins: Vec<Value> = all.iter().filter_map(|i| {
+                let p = v.pin(done.ids.get(i)?)?;
+                let mut m = pin_json(&v, p);
+                m["was"] = json!(i);
+                Some(m)
+            }).collect();
+            let lost = seen.edges.iter().filter(|l| all.contains(&l.from) != all.contains(&l.to)).count();
+            let reminders = !moving && all.iter().any(|i| seen.pin(i).is_some_and(|p| p.remind.is_some()));
+            let mut out = json!({"board": done.to.name, "board_id": done.to.id, "pins": pins});
+            let mut note = match &place {
+                Place::Tray => "Waiting in that board's 'From Claude' tray for the user to place.".to_string(),
+                Place::Folder(_) => "In the folder.".into(),
+                _ => "Placed on the board.".into(),
+            };
+            if lost > 0 {
+                note += &format!(" {lost} line(s) to pins that aren't among them {}.", if moving { "are gone" } else { "weren't copied" });
+            }
+            if reminders {
+                note += " Reminders stay with the originals.";
+            }
+            if moving {
+                note += " The originals are in the trash of their old board.";
+            }
+            out["note"] = json!(note);
+            Ok(out)
+        }
         "connect" => {
             let (from, to) = (req(a, "from")?.to_string(), req(a, "to")?.to_string());
             let label = arg(a, "label").map(String::from);
@@ -700,6 +799,179 @@ mod tests {
         })
         .unwrap();
         st
+    }
+
+    #[test]
+    fn pins_go_to_another_board() {
+        let d = tempfile::tempdir().unwrap();
+        let st = shared_store(&d);
+        let a = st.resolve(None).unwrap();
+        let b = call(&st, "create_board", &json!({"name": "Garden"})).unwrap()["id"].as_str().unwrap().to_string();
+        let asset = st.import_asset(&a, "plan.png", b"\x89PNG\r\n\x1a\nplan").unwrap();
+        let note = |t: &str, x: f64, y: f64| NewPin { kind: Some(Kind::Note), text: t.into(), x: Some(x), y: Some(y), ..Default::default() };
+        // A folder with a folder, a picture and a card with a subpin in it; lines inside and to a pin outside.
+        let (_, ids) = st
+            .update(&a, |b| {
+                let card = b.add_pin(NewPin { color: Some("blue".into()), remind: Some(Remind { at: "2030-01-31 08:00".into(), ..Default::default() }), ..note("tomatoes", 500.0, 500.0) })?;
+                let sub = b.add_pin(NewPin { on: Some(card.id.clone()), ..note("water daily", 0.0, 0.0) })?;
+                let pic = b.add_pin(NewPin { kind: Some(Kind::Image), asset: Some(asset.clone()), x: Some(900.0), y: Some(500.0), ..Default::default() })?;
+                let deep = b.make_folder("Deep", std::slice::from_ref(&pic.id), None)?;
+                let f = b.make_folder("Beds", &[card.id.clone(), deep.id.clone()], None)?;
+                let out = b.add_pin(note("outside", 3000.0, 0.0))?;
+                b.connect(&card.id, &pic.id, Some("see".into()))?;
+                b.set_arrow(&card.id, &pic.id, Arrow::To)?;
+                b.connect(&card.id, &out.id, None)?;
+                Ok([f.id, deep.id, pic.id, card.id, sub.id, out.id])
+            })
+            .unwrap();
+        let before = st.load(&a).unwrap();
+        // A copy: all of it is there, arranged the same way, the originals untouched.
+        let v = call(&st, "copy_to_board", &json!({"pins": ["Beds"], "to_board": "Garden", "place_on_board": true})).unwrap();
+        assert_eq!(st.load(&a).unwrap(), before, "a copy changes nothing");
+        assert_eq!(v["pins"].as_array().unwrap().len(), 5, "{v}");
+        let n = v["note"].as_str().unwrap();
+        assert!(n.contains("1 line(s)") && n.contains("weren't copied") && n.contains("Reminders stay"), "{n}");
+        let g = st.load(&b).unwrap();
+        let new = |old: &str| g.pin(v["pins"].as_array().unwrap().iter().find(|p| p["was"] == old).unwrap()["id"].as_str().unwrap()).unwrap();
+        let [f, deep, pic, card, sub] = [0, 1, 2, 3, 4].map(|i| new(&ids[i]));
+        assert_eq!((&deep.parent, &pic.parent, &card.parent, &sub.parent, &sub.on), (&Some(f.id.clone()), &Some(deep.id.clone()), &Some(f.id.clone()), &Some(f.id.clone()), &Some(card.id.clone())));
+        let old = |i: usize| before.pin(&ids[i]).unwrap();
+        for (i, p) in [(1, deep), (2, pic), (3, card), (4, sub)] {
+            assert_eq!((p.x - f.x, p.y - f.y, p.w, p.h), (old(i).x - old(0).x, old(i).y - old(0).y, old(i).w, old(i).h));
+        }
+        assert!(!g.in_tray(&f.id) && card.color.as_deref() == Some("blue") && card.by.as_deref() == Some("claude") && card.remind.is_none());
+        assert_eq!(pic.asset.as_deref(), Some(asset.as_str()), "the file keeps its name");
+        assert_eq!(std::fs::read(st.asset_path(&b, pic.asset.as_deref().unwrap()).unwrap()).unwrap(), b"\x89PNG\r\n\x1a\nplan");
+        assert_eq!(g.edges.iter().map(|e| (&e.from, &e.to, e.label.as_deref(), e.arrow)).collect::<Vec<_>>(), [(&card.id, &pic.id, Some("see"), Arrow::To)]);
+        // Moved: into a folder there, away here, and the reminder goes along.
+        call(&st, "make_folder", &json!({"board": "Garden", "name": "2030"})).unwrap();
+        let v = call(&st, "move_to_board", &json!({"pins": ["Beds"], "to_board": b, "folder": "2030"})).unwrap();
+        assert!(v["note"].as_str().unwrap().contains("are gone"), "{v}");
+        let (h, g) = (st.load(&a).unwrap(), st.load(&b).unwrap());
+        assert_eq!(h.pins.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), [ids[5].as_str()]);
+        assert!(h.edges.is_empty() && g.pins.len() == 11 && g.edges.len() == 2);
+        let moved = g.pin(v["pins"].as_array().unwrap().iter().find(|p| p["was"] == ids[3].as_str()).unwrap()["id"].as_str().unwrap()).unwrap();
+        assert!(moved.remind.is_some() && moved.created == old(3).created);
+        let top = g.pin(v["pins"][0]["id"].as_str().unwrap()).unwrap();
+        let home = g.pins.iter().find(|p| p.title == "2030").unwrap();
+        assert!(top.parent.as_deref() == Some(home.id.as_str()) && home.w >= top.w + 32.0, "the folder makes room");
+        // The user can get the originals back as they were.
+        let t = h.trash.last().unwrap();
+        assert_eq!((t.by.as_deref(), t.pins.len()), (Some("claude"), 5));
+        let (back, _) = st.update(&a, |b| b.restore_trash(&t.id)).unwrap();
+        for i in 0..5 {
+            let (now, was) = (back.pin(&ids[i]).unwrap(), old(i));
+            assert_eq!((&now.parent, &now.on, now.x, now.y, &now.text), (&was.parent, &was.on, was.x, was.y, &was.text));
+        }
+        assert_eq!(back.edges.len(), 2);
+        // Several pins, from different places: to the tray, each waiting by itself.
+        let v = call(&st, "move_to_board", &json!({"pins": ["outside", "water daily", "outside"], "to_board": "Garden"})).unwrap();
+        assert!(v["pins"].as_array().unwrap().len() == 2 && v["pins"].as_array().unwrap().iter().all(|p| p["in_tray"] == true && p.get("subpin_of").is_none()), "{v}");
+        // From the tray onto a board: not on top of each other. And at a spot.
+        for t in ["one", "two"] {
+            call(&st, "pin", &json!({"kind": "note", "text": t})).unwrap();
+        }
+        let v = call(&st, "copy_to_board", &json!({"pins": ["one", "two"], "to_board": "Garden", "place_on_board": true})).unwrap();
+        let g = st.load(&b).unwrap();
+        let r = |i: usize| g.pin(v["pins"][i]["id"].as_str().unwrap()).unwrap().rect();
+        assert!(!r(0).overlaps(&r(1), 10.0), "{v}");
+        let v = call(&st, "move_to_board", &json!({"pins": "one", "to_board": "Garden", "x": 4000, "y": -200})).unwrap();
+        assert_eq!((&v["pins"][0]["x"], &v["pins"][0]["y"]), (&json!(4000.0), &json!(-200.0)));
+        // A name that only looks like it has a fingerprint: both boards' files stay what they are.
+        for (board, what) in [(&a, "ours"), (&b, "theirs")] {
+            std::fs::create_dir_all(st.assets_dir(board)).unwrap();
+            std::fs::write(st.assets_dir(board).join("trip-20240101.txt"), what).unwrap();
+        }
+        st.update(&a, |b| b.add_pin(NewPin { kind: Some(Kind::File), title: "trip".into(), asset: Some("trip-20240101.txt".into()), ..Default::default() })).unwrap();
+        let v = call(&st, "copy_to_board", &json!({"pins": ["trip"], "to_board": "Garden"})).unwrap();
+        let file = st.load(&b).unwrap().pin(v["pins"][0]["id"].as_str().unwrap()).unwrap().asset.clone().unwrap();
+        assert_eq!(std::fs::read(st.asset_path(&b, &file).unwrap()).unwrap(), b"ours");
+        assert_eq!(std::fs::read(st.asset_path(&b, "trip-20240101.txt").unwrap()).unwrap(), b"theirs");
+        // On the same board a copy is a duplicate; moving there makes no sense.
+        assert!(call(&st, "copy_to_board", &json!({"pins": ["two"], "to_board": a})).is_ok());
+        for bad in [json!({"pins": ["tomatoes"], "to_board": a}), json!({"pins": [], "to_board": "Garden"}), json!({"pins": [7], "to_board": "Garden"}), json!({"pins": ["tomatoes"]}), json!({"pins": ["nothing like it"], "to_board": "Garden"}), json!({"pins": ["tomatoes"], "to_board": "Garden", "x": 5}), json!({"pins": ["tomatoes"], "to_board": "Garden", "folder": "nope"})] {
+            let (x, y) = (st.load(&a).unwrap(), st.load(&b).unwrap());
+            assert!(call(&st, "move_to_board", &bad).is_err(), "{bad}");
+            assert!(st.load(&a).unwrap() == x && st.load(&b).unwrap() == y, "nothing changed: {bad}");
+        }
+    }
+
+    #[test]
+    fn going_to_another_board_keeps_to_the_ai_rules() {
+        let d = tempfile::tempdir().unwrap();
+        let st = shared_store(&d);
+        let a = st.resolve(None).unwrap();
+        let b = call(&st, "create_board", &json!({"name": "Garden"})).unwrap()["id"].as_str().unwrap().to_string();
+        let private = st.create("Diary").unwrap().id;
+        let (_, ids) = st
+            .update(&a, |b| {
+                let note = |t: &str| NewPin { kind: Some(Kind::Note), text: t.into(), x: Some(0.0), y: Some(0.0), ..Default::default() };
+                let (open, ro, secret) = (b.add_pin(note("open idea"))?, b.add_pin(note("contract"))?, b.add_pin(note("bank hint"))?);
+                let f = b.make_folder("Mixed", &[open.id.clone(), ro.id.clone(), secret.id.clone()], None)?;
+                b.connect(&open.id, &secret.id, None)?;
+                b.set_ai(&ro.id, AiRule::ReadOnly)?;
+                b.set_ai(&secret.id, AiRule::Hidden)?;
+                Ok([f.id, open.id, ro.id, secret.id])
+            })
+            .unwrap();
+        let both = |st: &Store| (st.load(&a).unwrap(), st.load(&b).unwrap());
+        let start = both(&st);
+        // Protected pins stay, also inside a folder; hidden ones don't exist; neither does an unshared board.
+        for p in ["contract", "Mixed", "bank hint", ids[3].as_str()] {
+            let err = call(&st, "move_to_board", &json!({"pins": [p], "to_board": "Garden"})).unwrap_err();
+            assert!(!err.contains("bank") || p == "bank hint", "{err}");
+        }
+        assert!(call(&st, "copy_to_board", &json!({"pins": [ids[3]], "to_board": "Garden"})).unwrap_err().contains("no pin"));
+        for (from, to) in [(a.as_str(), "Diary"), (a.as_str(), private.as_str()), ("Diary", "Garden")] {
+            for t in ["move_to_board", "copy_to_board"] {
+                assert!(call(&st, t, &json!({"board": from, "pins": ["open idea"], "to_board": to})).is_err());
+            }
+        }
+        assert!(both(&st) == start && st.load(&private).unwrap().pins.is_empty());
+        // A copy of the folder leaves out what's hidden and doesn't mention it.
+        let v = call(&st, "copy_to_board", &json!({"pins": ["Mixed"], "to_board": "Garden"})).unwrap();
+        assert_eq!(v["pins"].as_array().unwrap().len(), 3, "{v}");
+        assert!(!v.to_string().contains("bank") && !v["note"].as_str().unwrap().contains("line(s)"), "{v}");
+        assert!(!serde_json::to_string(&st.load(&b).unwrap()).unwrap().contains("bank"));
+        // Not into a folder the user protected.
+        st.update(&b, |b| { let f = b.make_folder("Mine", &[], None)?; b.set_ai(&f.id, AiRule::ReadOnly) }).unwrap();
+        assert!(call(&st, "move_to_board", &json!({"pins": ["open idea"], "to_board": "Garden", "folder": "Mine"})).unwrap_err().contains("read-only"));
+        // A pin of an unshared board can go along, but still isn't named; a shared sub-board moves over.
+        let secret = ops::make_sub_board(&st, &a, "Surprise party", None, None, None, "app").unwrap().pin.unwrap();
+        let sub = ops::make_sub_board(&st, &a, "Tools", None, None, None, "app").unwrap().pin.unwrap();
+        st.update(sub.board_ref().unwrap(), |b| { b.set_ai_share(true); Ok(()) }).unwrap();
+        let v = call(&st, "move_to_board", &json!({"pins": [secret.id, sub.id], "to_board": "Garden"})).unwrap().to_string();
+        assert!(!v.to_lowercase().contains("surprise") && v.contains("Tools"), "{v}");
+        assert_eq!(st.load(sub.board_ref().unwrap()).unwrap().sub_of.as_deref(), Some(b.as_str()));
+        assert_eq!(st.load(secret.board_ref().unwrap()).unwrap().sub_of.as_deref(), Some(a.as_str()), "AI doesn't change a board it may not see");
+        // Not onto the board it shows.
+        let moved = st.load(&b).unwrap().pins.iter().find(|p| p.board_ref() == sub.board_ref()).unwrap().id.clone();
+        assert!(call(&st, "move_to_board", &json!({"board": "Garden", "pins": [moved], "to_board": sub.board_ref()})).unwrap_err().contains("shows the board"));
+    }
+
+    #[test]
+    fn a_move_that_fails_half_way_loses_nothing() {
+        let d = tempfile::tempdir().unwrap();
+        let st = shared_store(&d);
+        let (a, b) = (st.resolve(None).unwrap(), st.create("Garden").unwrap().id);
+        let id = call(&st, "pin", &json!({"kind": "note", "text": "idea"})).unwrap()["id"].as_str().unwrap().to_string();
+        // Someone edits the note while it's being moved (after the first look, before it's taken away).
+        let first = std::cell::Cell::new(true);
+        let r = ops::move_to_board(&st, &a, &b, std::slice::from_ref(&id), &Place::Tray, "claude", |_, _| {
+            if first.replace(false) {
+                st.update(&a, |b| b.update_pin(&id, PinPatch { text: Some("better idea".into()), ..Default::default() }))?;
+            }
+            Ok(())
+        });
+        assert!(r.err().unwrap().to_string().contains("try again"));
+        assert_eq!(st.load(&a).unwrap().pin(&id).unwrap().text, "better idea");
+        assert!(st.load(&b).unwrap().pins.is_empty(), "the copy is taken back");
+        // A picture that isn't here yet: refused before anything changes.
+        st.update(&a, |b| b.add_pin(NewPin { kind: Some(Kind::Image), title: "pic".into(), asset: Some("gone.png".into()), ..Default::default() })).unwrap();
+        st.update(&b, |b| { b.set_ai_share(true); Ok(()) }).unwrap();
+        let before = st.load(&a).unwrap();
+        assert!(call(&st, "move_to_board", &json!({"pins": ["idea", "pic"], "to_board": "Garden"})).unwrap_err().contains("isn't here yet"));
+        assert!(st.load(&a).unwrap() == before && st.load(&b).unwrap().pins.is_empty());
     }
 
     #[test]

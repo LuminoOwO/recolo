@@ -389,6 +389,19 @@ fn one() -> u64 {
     1
 }
 
+/// Where pins from another board go.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Place {
+    /// The "From Claude" tray, for the user to place.
+    Tray,
+    /// A free spot on the board.
+    Free,
+    /// With their top left corner here.
+    At(f64, f64),
+    /// Into this folder (id).
+    Folder(String),
+}
+
 /// A new pin: everything optional except the kind.
 #[derive(Deserialize, Serialize, Clone, Debug, Default)]
 #[serde(default)]
@@ -846,6 +859,88 @@ impl Board {
             self.grow_folder(&f);
         }
         Ok(pin)
+    }
+
+    /// Pins with everything that belongs to them: a folder's pins (nested ones too), a card's subpins.
+    pub fn with_contents(&self, ids: &[String]) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for id in ids.iter().filter(|i| self.pin(i).is_some()) {
+            for i in std::iter::once(id.clone()).chain(self.descendants(id)).chain(self.subs(id)) {
+                if !out.contains(&i) {
+                    out.push(i);
+                }
+            }
+        }
+        out
+    }
+
+    /// Takes in pins of another board (or copies of its own) with the lines between them, under new
+    /// ids: old id -> new id. They keep their arrangement unless they'd lie on top of each other.
+    pub fn take_in(&mut self, mut pins: Vec<Pin>, edges: Vec<Edge>, place: &Place) -> Result<std::collections::BTreeMap<String, String>> {
+        let folder = match place {
+            Place::Folder(f) => Some(self.find_folder(f)?),
+            _ => None,
+        };
+        let now = now_ms();
+        let ids: std::collections::BTreeMap<String, String> = pins.iter().map(|p| (p.id.clone(), self.next_id("p"))).collect();
+        for p in &mut pins {
+            p.id = ids[&p.id].clone();
+            p.on = p.on.as_ref().and_then(|h| ids.get(h)).cloned();
+            p.parent = p.parent.as_ref().and_then(|f| ids.get(f)).cloned();
+            p.updated = now;
+        }
+        // The ones that aren't in or on another one of them are placed; the rest goes along.
+        let mut group = Board::new("", "");
+        group.pins = pins;
+        let tops: Vec<String> = group.pins.iter().filter(|p| p.on.is_none() && p.parent.is_none()).map(|p| p.id.clone()).collect();
+        let rects: Vec<Rect> = tops.iter().filter_map(|t| group.pin(t)).map(|p| group.space(p)).collect();
+        let waiting = group.pins.iter().any(|p| p.inbox);
+        let apart = tops.len() < 2 || (!waiting && rects.iter().enumerate().all(|(i, r)| rects[..i].iter().all(|o| !o.overlaps(r, 0.0))));
+        for p in group.pins.iter_mut() {
+            p.inbox = matches!(place, Place::Tray) && tops.contains(&p.id);
+        }
+        let (sx, sy, max_x) = match (place, folder.as_deref().and_then(|f| self.pin(f))) {
+            (_, Some(f)) => (f.x + 16.0, f.y + FOLDER_BAR + 16.0, f.x + f.w - 16.0),
+            (Place::At(x, y), _) => (*x, *y, x + 1600.0),
+            _ => (60.0, 60.0, 1660.0),
+        };
+        if !matches!(place, Place::Tray) && apart && !rects.is_empty() {
+            let (x0, y0) = (rects.iter().map(|r| r.x).fold(f64::MAX, f64::min), rects.iter().map(|r| r.y).fold(f64::MAX, f64::min));
+            let (x1, y1) = (rects.iter().map(|r| r.x + r.w).fold(f64::MIN, f64::max), rects.iter().map(|r| r.y + r.h).fold(f64::MIN, f64::max));
+            let (x, y) = match place {
+                Place::At(x, y) => (*x, *y),
+                _ => self.free_spot(folder.as_deref(), x1 - x0, y1 - y0, sx, sy, max_x),
+            };
+            let all: Vec<String> = group.pins.iter().map(|p| p.id.clone()).collect();
+            group.shift(&all, (x - x0).round(), (y - y0).round());
+        }
+        for (t, r) in tops.iter().zip(&rects) {
+            let along = group.with_contents(std::slice::from_ref(t));
+            if !matches!(place, Place::Tray) && !apart {
+                let (x, y) = self.free_spot(folder.as_deref(), r.w, r.h, sx, sy, max_x);
+                group.shift(&along, (x - r.x).round(), (y - r.y).round());
+            }
+            // Into the folder: the card, and its subpins with it.
+            let subs = group.subs(t);
+            for p in group.pins.iter_mut().filter(|p| &p.id == t || subs.contains(&p.id)) {
+                p.parent = folder.clone();
+            }
+            let (go, stay) = std::mem::take(&mut group.pins).into_iter().partition(|p| along.contains(&p.id));
+            group.pins = stay;
+            let go: Vec<Pin> = go;
+            self.pins.extend(go);
+        }
+        for mut e in edges {
+            if let (Some(a), Some(b)) = (ids.get(&e.from), ids.get(&e.to)) {
+                (e.from, e.to, e.id, e.updated) = (a.clone(), b.clone(), self.next_id("e"), now);
+                self.edges.push(e);
+            }
+        }
+        if let Some(f) = folder {
+            self.grow_folder(&f);
+        }
+        self.repair();
+        Ok(ids)
     }
 
     /// Makes an unfolded folder's frame big enough for its pins.

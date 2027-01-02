@@ -2,7 +2,7 @@
 //! `recolo-server` (its web page and sync API): the same code, so they behave the same.
 //! `dispatch` runs one by name with JSON arguments (camelCase keys, as the frontend sends them).
 
-use crate::{err, model::*, store::{Peek, Store}, Error, Remind, Result};
+use crate::{err, model::*, now_ms, store::{Peek, Store}, Error, Remind, Result};
 use base64::Engine;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -94,6 +94,87 @@ pub fn set_parent(store: &Store, board: &str, id: &str, folder: Option<&str>) ->
 /// Sticks a pin to another one as its subpin (`None`: takes it off).
 pub fn set_on(store: &Store, board: &str, id: &str, host: Option<&str>) -> Result<Change> {
     change(store, board, |b| Ok(Some(b.set_on(id, host)?.id)))
+}
+
+/// What `transfer` did.
+pub struct Transferred {
+    pub from: Board,
+    pub to: Board,
+    /// Old id -> id on the other board.
+    pub ids: std::collections::BTreeMap<String, String>,
+}
+
+/// Moves pins to another board, with what's in and on them, their files and the lines between them.
+/// The originals go to the trash of their board. They're only taken away once they are on the other
+/// board: when something goes wrong in between, a pin is there twice rather than lost.
+/// `may`: a last check of the pins on their board (e.g. that an AI may change them).
+pub fn move_to_board(store: &Store, from: &str, to: &str, ids: &[String], place: &Place, by: &str, may: impl Fn(&Board, &[String]) -> Result<()>) -> Result<Transferred> {
+    if from == to {
+        return err("the pins are on that board already");
+    }
+    let old = store.load(from)?;
+    let all = old.with_contents(ids);
+    may(&old, &all)?;
+    let new_ids = hand_over(store, &old, to, &all, place, |_| {})?;
+    let taken = store.update(from, |b| {
+        // Changed meanwhile (by another device or the app)? Then the copies aren't right any more.
+        if b.with_contents(ids) != all || all.iter().any(|i| b.pin(i) != old.pin(i)) {
+            return err("the pins were changed just now, nothing was moved: try again");
+        }
+        may(b, &all)?;
+        // What's inside first: then everything is in the trash as it was, and comes back that way.
+        let order: Vec<String> = all.iter().rev().cloned().collect();
+        b.trash_pins(&order, by)?;
+        Ok(())
+    });
+    let (from, _) = match taken {
+        Ok(b) => b,
+        Err(e) => {
+            store.update(to, |b| {
+                for i in new_ids.values().filter(|i| b.pin(i).is_some()).cloned().collect::<Vec<_>>() {
+                    b.remove_pin(&i)?;
+                }
+                Ok(())
+            })?;
+            return Err(e);
+        }
+    };
+    Ok(Transferred { from, to: store.load(to)?, ids: new_ids })
+}
+
+/// Copies pins to another board (or the same one), with what's in and on them, their files and the
+/// lines between them. `from` is the board as the one asking may see it. Reminders stay with the
+/// originals, or they'd come twice.
+pub fn copy_to_board(store: &Store, from: &Board, to: &str, ids: &[String], place: &Place, by: &str) -> Result<Transferred> {
+    let now = now_ms();
+    let ids = hand_over(store, from, to, &from.with_contents(ids), place, |p| {
+        (p.by, p.ai, p.remind, p.created) = (Some(by.into()), AiRule::Open, None, now);
+    })?;
+    Ok(Transferred { from: from.clone(), to: store.load(to)?, ids })
+}
+
+fn hand_over(store: &Store, from: &Board, to: &str, all: &[String], place: &Place, change: impl Fn(&mut Pin)) -> Result<std::collections::BTreeMap<String, String>> {
+    let mut pins: Vec<Pin> = from.pins.iter().filter(|p| all.contains(&p.id)).cloned().collect();
+    if pins.is_empty() {
+        return err("which pins?");
+    }
+    if let Some(p) = pins.iter().find(|p| p.board_ref() == Some(to)) {
+        return err(format!("'{}' ({}) shows the board it would go to", p.label(), p.id));
+    }
+    store.load(to)?;
+    for p in &mut pins {
+        if let Some(a) = &p.asset {
+            p.asset = match store.copy_asset(&from.id, to, a) {
+                Ok(a) => Some(a),
+                // Only the preview picture of a link: the link is what counts.
+                Err(_) if p.kind == Kind::Link => None,
+                Err(e) => return Err(e),
+            };
+        }
+        change(p);
+    }
+    let edges: Vec<Edge> = from.edges.iter().filter(|e| all.contains(&e.from) && all.contains(&e.to)).cloned().collect();
+    Ok(store.update(to, |b| b.take_in(pins, edges, place))?.1)
 }
 
 /// Removes pins into the board's trash (`by`: who, shown in the deletion history).

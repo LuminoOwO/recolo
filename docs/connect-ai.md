@@ -120,6 +120,9 @@ the US): add `and http.host ne "recolo.example.com"` to that rule; **Browser Int
 or bot rules; AI crawler blocking. Exempting just the Recolo hostname is safe, every request
 needs a token anyway.
 
+**A new tool doesn't show up after an update of the server?** AI apps remember the list of tools: start a new chat, or
+disconnect and connect Recolo again in the connector's settings.
+
 The same sharing rules apply as below: only shared boards, read-only and hidden pins stay
 that way, new pins wait in the From Claude tray. Pictures can only be pinned by their web
 address there (the server never reads files from its own disk for the AI).
